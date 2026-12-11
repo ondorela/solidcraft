@@ -4,9 +4,9 @@
 
 <h1 align="center">SolidCraft</h1>
 
-<p align="center"><a href="README.md">English</a> | 日本語</p>
+<p align="center"><a href="README.en.md">English</a> | 日本語</p>
 
-> このページは、ondorela/solidcraftで独自に管理するREADMEの日本語訳です。本家による公式翻訳ではありません。翻訳元は[英語版README](README.md)です。リンク先の配布物・公式サイトは、特記がない限り本家のものです。
+> このページは、ondorela/solidcraftで独自に管理するREADMEの日本語訳です。本家による公式翻訳ではありません。翻訳元は[英語版README](README.en.md)です。リンク先の配布物・公式サイトは、特記がない限り本家のものです。
 
 <p align="center">
   <strong>純粋なRustで開発された、オープンソースのパラメトリック3D CADアプリケーション。</strong><br />
