@@ -291,4 +291,3 @@ Fusion、AutoCAD、Inventor、SolidWorks、CATIA、Onshape、Creo、Blender、Ti
 [linux-snap]: https://github.com/tangency-labs/solidcraft/releases/latest/download/solidcraft-linux-x86_64.snap
 [snap-install]: https://docs.solidcraft.io/guide/getting-started.html#linux-snap
 [web-app]: https://solidcraft.io/app
-
