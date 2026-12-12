@@ -2582,6 +2582,11 @@ impl Session {
                 *data = Default::default();
             }
         }
+        // Overlays belong to the design they were drawn over.
+        if !plugin_state.overlays.is_empty() {
+            plugin_state.overlays = Default::default();
+            plugin_state.overlay_rev = plugin_state.overlay_rev.wrapping_add(1);
+        }
         plugin_state.ui_caller = None;
         let param_check = self.param_check;
         let easyprint_upload = self.easyprint_upload.take();
@@ -6475,6 +6480,11 @@ impl Session {
         // the window (including data merged into a frame or a panel the user closed).
         if prepared.computed.plugin_state.panels != prepared.source.plugin_state.panels {
             self.plugin_state.panels.clone_from(&prepared.computed.plugin_state.panels);
+        }
+        // Likewise the viewport overlays a plugin run drew (`view.overlay`).
+        if prepared.computed.plugin_state.overlay_rev != prepared.source.plugin_state.overlay_rev {
+            self.plugin_state.overlays = prepared.computed.plugin_state.overlays.clone();
+            self.plugin_state.overlay_rev = self.plugin_state.overlay_rev.wrapping_add(1).max(prepared.computed.plugin_state.overlay_rev);
         }
         // Disk checks and no-op source reads may finish after a newer live observation.
         // Merge only entries whose source observation is still current in the live session.
