@@ -341,6 +341,9 @@ generator.insert                  an ordering code inserted as a parametric part
 generator.list                    lists installed generator packages: crates/engine/tests/unit/generator/tests.rs and crates/engine/tests/unit/cmd/generator_tests.rs
 generator.parse                   reads an ordering code against a package, no geometry: crates/engine/tests/unit/generator/tests.rs and crates/engine/tests/unit/cmd/generator_tests.rs
 generator.template                tries a field template alone: crates/engine/tests/unit/cmd/generator_tests.rs and crates/engine/tests/unit/generator/code_template_tests.rs
+geom.closest_points               exact read query for plugins: crates/engine/src/cmd/geom_tests.rs
+geom.face_sample                  exact read query for plugins: crates/engine/src/cmd/geom_tests.rs
+geom.mesh                         read query for plugins: crates/engine/src/cmd/geom_tests.rs
 inspect.accessibility             display analysis: shading
 inspect.analysis                  display analysis: which one is on
 inspect.classify_points           exact read query: crates/engine/src/schema/inspect_tests.rs classification, normals, trim, tolerance and hostile inputs
@@ -808,6 +811,7 @@ view.next_tab                     the view: camera, layout, display
 view.normal_to                    the view: camera, layout, display
 view.orbit_mode                   the view: camera only: crates/ui-egui/src/nav_mode_tests.rs
 view.origin_axes_across_view       display-only preference: crates/engine/src/cmd/view_navigation.rs and crates/ui-egui/src/view_home_tests.rs
+view.overlay                      the view: plugin overlay lines, not saved: crates/engine/src/cmd/geom_tests.rs
 view.pan_mode                     the view: camera only: crates/ui-egui/src/nav_mode_tests.rs
 view.parts_library                the view: a panel shown or hidden; crates/ui-egui/src/parts_library.rs::tests::the_command_opens_and_closes_the_card
 view.perspective                  the view: camera, layout, display

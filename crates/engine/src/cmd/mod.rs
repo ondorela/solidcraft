@@ -39,6 +39,8 @@ mod compare;
 mod compare_picture;
 #[cfg(test)]
 mod compare_picture_tests;
+#[cfg(test)]
+mod geom_tests;
 mod component;
 pub(crate) use component::mirror::{MirrorAs, follow as follow_mirrors, mirror_as_form, mirror_symmetry_form};
 pub(crate) mod component_clone;
@@ -80,6 +82,8 @@ mod envelopes;
 mod export_stamp;
 mod extrude_component;
 mod face;
+mod geom;
+mod overlay;
 mod fastener_rationalize;
 mod features;
 mod features_more;
@@ -946,6 +950,8 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(print_face::COMMANDS.iter());
     v.extend(metadata::COMMANDS.iter());
     v.extend(inspect::COMMANDS.iter());
+    v.extend(geom::COMMANDS.iter());
+    v.extend(overlay::COMMANDS.iter());
     v.extend(hole_callout::COMMANDS.iter());
     v.extend(compare::COMMANDS.iter());
     v.extend(compare_picture::COMMANDS.iter());

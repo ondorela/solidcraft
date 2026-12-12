@@ -1,0 +1,126 @@
+//! geom.face_sample, geom.closest_points, geom.mesh and view.overlay on a known cylinder.
+
+use serde_json::Value;
+use solidcraft_derive::json;
+
+use crate::Session;
+
+fn run(s: &mut Session, id: &str, p: Value) -> Value {
+    match s.execute(id, &p) {
+        Ok(v) => v,
+        Err(e) => panic!("{id} {p}: {e}"),
+    }
+}
+
+fn f(v: &Value) -> f64 {
+    v.as_f64().unwrap_or(f64::NAN)
+}
+
+/// A radius 10, height 20 cylinder standing on the origin; returns (body, side face name).
+fn cylinder(s: &mut Session) -> (String, String) {
+    run(s, "solid.cylinder", json!({"radius": 10, "height": 20, "base": [0, 0, 0], "axis": "Z", "body_name": "Cyl"}));
+    let faces = run(s, "model.faces", json!({"body": "Cyl"}));
+    let side = faces["faces"].as_array().unwrap().iter().find(|x| x["surface_type"] == "cylinder").expect("side face");
+    ("Cyl".into(), side["name"].as_str().expect("named").to_string())
+}
+
+#[test]
+fn face_sample_gives_exact_points_and_outward_normals() {
+    let mut s = Session::default();
+    let (body, face) = cylinder(&mut s);
+    let dom = run(&mut s, "geom.face_sample", json!({"body": body, "face": face, "uv": []}));
+    let d = &dom["domain"];
+    let (u0, u1, v0, v1) = (f(&d[0][0]), f(&d[0][1]), f(&d[1][0]), f(&d[1][1]));
+    let mut uv = Vec::new();
+    for i in 0..=4 {
+        for j in 0..=4 {
+            uv.push([u0 + (u1 - u0) * i as f64 / 4.0, v0 + (v1 - v0) * j as f64 / 4.0]);
+        }
+    }
+    // a point far outside the domain is reported, not invented
+    uv.push([u1 + 10.0 * (u1 - u0), v1 + 10.0 * (v1 - v0)]);
+    let r = run(&mut s, "geom.face_sample", json!({"body": body, "face": face, "uv": uv}));
+    for k in 0..25 {
+        let p = &r["points"][k];
+        let n = &r["normals"][k];
+        let (x, y, z) = (f(&p[0]), f(&p[1]), f(&p[2]));
+        assert!(((x * x + y * y).sqrt() - 10.0).abs() < 1e-9, "point {k} on the cylinder: {p}");
+        assert!((-1e-9..=20.0 + 1e-9).contains(&z), "point {k} within the height: {p}");
+        // outward: along +radial
+        let dot = (f(&n[0]) * x + f(&n[1]) * y) / 10.0;
+        assert!((dot - 1.0).abs() < 1e-9, "normal {k} outward radial: {n}");
+        // interior parameters are on the face; the boundary itself (i or j at 0 or 4) is left open
+        let (i, j) = (k / 5, k % 5);
+        if (1..4).contains(&i) && (1..4).contains(&j) {
+            assert!(r["inside"][k].as_bool().unwrap(), "sample {k} inside the trims");
+        }
+    }
+    assert!(!r["inside"][25].as_bool().unwrap_or(true), "a point beyond the domain is not inside the face");
+}
+
+#[test]
+fn closest_points_are_exact() {
+    let mut s = Session::default();
+    let (body, face) = cylinder(&mut s);
+    let r = run(&mut s, "geom.closest_points", json!({"body": body, "points": [[25, 0, 5], [0, 3, 30], [3, 4, 10]]}));
+    let near = |k: usize, e: [f64; 3], d: f64| {
+        let p = &r["points"][k];
+        for i in 0..3 {
+            assert!((f(&p[i]) - e[i]).abs() < 1e-7, "closest {k}: {p} expected {e:?}");
+        }
+        assert!((f(&r["distances"][k]) - d).abs() < 1e-7, "distance {k}: {} expected {d}", r["distances"][k]);
+        assert!(r["exact"][k].as_bool().unwrap(), "exact {k}");
+    };
+    near(0, [10.0, 0.0, 5.0], 15.0);
+    near(1, [0.0, 3.0, 20.0], 10.0);
+    // inside the material, 5 from the side wall: unsigned distance 5
+    near(2, [6.0, 8.0, 10.0], 5.0);
+    // restricted to the side face, the top-centre point goes to the wall
+    let r = run(&mut s, "geom.closest_points", json!({"body": body, "points": [[0, 0, 25]], "faces": [face]}));
+    let p = &r["points"][0];
+    assert!(((f(&p[0]).powi(2) + f(&p[1]).powi(2)).sqrt() - 10.0).abs() < 1e-7 && (f(&p[2]) - 20.0).abs() < 1e-7, "{p}");
+}
+
+#[test]
+fn mesh_pages_cover_the_body() {
+    let mut s = Session::default();
+    let (body, _) = cylinder(&mut s);
+    let all = run(&mut s, "geom.mesh", json!({"body": body, "tolerance": 0.01}));
+    let total = all["total"].as_u64().unwrap() as usize;
+    assert!(total > 50);
+    let mut got = 0;
+    let mut offset = 0;
+    while offset < total {
+        let r = run(&mut s, "geom.mesh", json!({"body": body, "tolerance": 0.01, "offset": offset, "limit": 40}));
+        let n = r["triangles"].as_array().unwrap().len() / 9;
+        assert!(n > 0 && n <= 40);
+        for c in r["triangles"].as_array().unwrap().chunks(3) {
+            let (x, y, z) = (f(&c[0]), f(&c[1]), f(&c[2]));
+            // within the deflection of the exact surfaces
+            let rr = (x * x + y * y).sqrt();
+            assert!(rr <= 10.0 + 1e-9 && (-1e-9..=20.0 + 1e-9).contains(&z));
+            assert!(rr >= 10.0 - 0.01 - 1e-9 || z.abs() < 1e-9 || (z - 20.0).abs() < 1e-9, "vertex off the surface: {x} {y} {z}");
+        }
+        got += n;
+        offset += n;
+    }
+    assert_eq!(got, total);
+}
+
+#[test]
+fn overlay_layers_are_owned_and_cleared() {
+    let mut s = Session::default();
+    let r = run(&mut s, "view.overlay", json!({"layer": "path", "owner": "cam", "polylines": [{"points": [0, 0, 0, 1, 0, 0, 1, 1, 0], "color": [0, 0, 255]}]}));
+    assert_eq!(r["vertices"], 3);
+    let rev = s.plugin_state.overlay_rev;
+    let r = run(&mut s, "view.overlay", json!({"layer": "path", "owner": "cam", "append": true, "polylines": [{"points": [0, 0, 1, 0, 0, 2]}]}));
+    assert_eq!((r["polylines"].as_u64(), r["vertices"].as_u64()), (Some(2), Some(5)));
+    assert!(s.plugin_state.overlay_rev != rev);
+    assert_eq!(s.plugin_state.overlays["cam"]["path"][0].color, [0, 0, 255]);
+    // invalid input is refused and changes nothing
+    assert!(s.execute("view.overlay", &json!({"layer": "path", "owner": "cam", "polylines": [{"points": [0, 0, 0]}]})).is_err());
+    assert!(s.execute("view.overlay", &json!({"layer": "path", "owner": "cam", "polylines": [{"points": [0, 0, 0, 1e300, 0, 0]}]})).is_err());
+    assert_eq!(s.plugin_state.overlays["cam"]["path"].len(), 2);
+    run(&mut s, "view.overlay", json!({"layer": "*", "owner": "cam", "clear": true}));
+    assert!(!s.plugin_state.overlays.contains_key("cam"));
+}

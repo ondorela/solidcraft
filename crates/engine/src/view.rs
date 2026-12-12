@@ -1545,6 +1545,18 @@ fn build_scene(
         tracked_ok = false;
         sc.lines.push(SceneLine { points: line.points.clone(), color: p.isocurve, alpha: 1.0, width: 1.4, on_top: false, motion_slot: 0 });
     }
+    // Viewport overlays (`view.overlay`): plugin polylines such as tool paths.
+    for line in s.plugin_state.overlays.values().flat_map(|layers| layers.values()).flat_map(|l| l.iter()) {
+        tracked_ok = false;
+        sc.lines.push(SceneLine {
+            points: line.points.iter().map(|q| Vec3::new(q[0], q[1], q[2])).collect(),
+            color: Rgb(line.color[0], line.color[1], line.color[2]),
+            alpha: 1.0,
+            width: f64::from(line.width),
+            on_top: line.on_top,
+            motion_slot: 0,
+        });
+    }
     for ss in &st.sketches {
         let active = s.active_sketch == Some(ss.feature);
         if !sketch_shown(s, ss.feature) {

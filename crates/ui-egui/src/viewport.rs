@@ -1383,6 +1383,7 @@ fn scene_key_for(app: &SolveApp, doc: usize, world: usize, view: u64) -> u64 {
     doc.hash(&mut h);
     app.session.colored_components.hash(&mut h);
     app.session.surface_types.hash(&mut h);
+    app.session.plugin_state.overlay_rev.hash(&mut h);
     world.hash(&mut h);
     view.hash(&mut h);
     h.finish()
@@ -3946,6 +3947,7 @@ fn build_scene_published(app: &SolveApp) -> (GpuScene, PublishedBlocks) {
     section_outlines(&mut sc, app, &st);
     continuity_seams(&mut sc, app);
     isocurves(&mut sc, app);
+    plugin_overlays(&mut sc, app);
     control_nets(&mut sc, app);
     crate::edit_in_place::draw_context(app, &mut sc);
     let mut block_of = std::collections::HashMap::with_capacity(sc.blocks.len() * 8);
@@ -4027,6 +4029,18 @@ fn isocurves(sc: &mut GpuScene, app: &SolveApp) {
                 if let (Some(a), Some(b)) = (w.first(), w.get(1)) {
                     sc.line(a.to_f32(), b.to_f32(), col, 1.4, false);
                 }
+            }
+        }
+    }
+}
+
+/// Viewport overlays (`view.overlay`): plugin polylines such as tool paths, over the model.
+fn plugin_overlays(sc: &mut GpuScene, app: &SolveApp) {
+    for line in app.session.plugin_state.overlays.values().flat_map(|layers| layers.values()).flat_map(|l| l.iter()) {
+        let col = sc.color([line.color[0], line.color[1], line.color[2], 255]);
+        for w in line.points.windows(2) {
+            if let [a, b] = w {
+                sc.line([a[0] as f32, a[1] as f32, a[2] as f32], [b[0] as f32, b[1] as f32, b[2] as f32], col, line.width, line.on_top);
             }
         }
     }

@@ -92,6 +92,16 @@ pub struct UserState {
     pub(crate) pending_user_settings: BTreeMap<String, (PathBuf, user_storage::Pending)>,
 }
 
+/// One overlay polyline (`view.overlay`): world mm points, sRGB colour, width in px.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OverlayLine {
+    pub points: Vec<[f64; 3]>,
+    pub color: [u8; 3],
+    pub width: f32,
+    /// drawn over the model (not depth tested)
+    pub on_top: bool,
+}
+
 /// Trusted host state, never loaded from a design or supplied by guest code.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AppState {
@@ -119,6 +129,11 @@ pub struct AppState {
     pub packages: BTreeMap<String, String>,
     /// Transient, host-drawn panel state. Never serialised into a design.
     pub panels: BTreeMap<String, PanelPackage>,
+    /// Viewport overlays by owner (the plugin that set them) and layer name: polylines drawn over
+    /// the model (`view.overlay`). View state: never saved with a design or put in undo.
+    pub overlays: std::sync::Arc<BTreeMap<String, BTreeMap<String, Vec<OverlayLine>>>>,
+    /// Bumped on every overlay change, so the viewport knows to rebuild its scene.
+    pub overlay_rev: u64,
     /// Namespace of the component currently updating panel data.
     pub ui_caller: Option<String>,
     pub grants: BTreeMap<String, Grants>,
@@ -491,6 +506,10 @@ fn newly_failing<'a>(before: &Session, after: &'a Session) -> Option<&'a solidcr
 /// Publish a successful plugin transaction. Selection-only runs need a redraw and keep the live model.
 fn accept_plugin_session(live: &mut Session, computed: Session) -> Result<()> {
     live.plugin_state.panels.clone_from(&computed.plugin_state.panels);
+    if live.plugin_state.overlay_rev != computed.plugin_state.overlay_rev {
+        live.plugin_state.overlays = computed.plugin_state.overlays.clone();
+        live.plugin_state.overlay_rev = computed.plugin_state.overlay_rev;
+    }
     if changed_by(live, &computed) {
         return live.accept_computed(computed);
     }
