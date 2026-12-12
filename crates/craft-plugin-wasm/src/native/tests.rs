@@ -278,18 +278,18 @@ fn panel_manifest() -> Manifest {
     );
     manifest
 }
-fn panel_component() -> Vec<u8> {
+fn panel_component_source() -> String {
     let (package, version) = API.split_once('@').unwrap();
-    wat::parse_str(
-        include_str!("../ui_fixture.wat")
-            .replace("__PACKAGE__", package)
-            .replace("__VERSION__", version)
-            .replace("__COMMAND__", "app.write")
-            .replace("__COMMAND_LEN__", "9")
-            .replace("__ARGS__", "{}")
-            .replace("__ARGS_LEN__", "2"),
-    )
-    .unwrap()
+    include_str!("../ui_fixture.wat")
+        .replace("__PACKAGE__", package)
+        .replace("__VERSION__", version)
+        .replace("__COMMAND__", "app.write")
+        .replace("__COMMAND_LEN__", "9")
+        .replace("__ARGS__", "{}")
+        .replace("__ARGS_LEN__", "2")
+}
+fn panel_component() -> Vec<u8> {
+    wat::parse_str(panel_component_source()).unwrap()
 }
 #[test]
 fn panel_table_updates_and_actions_share_the_ordinary_entry_transaction() {
@@ -316,6 +316,45 @@ fn panel_table_updates_and_actions_share_the_ordinary_entry_transaction() {
     app.panel_data.merge_frame();
     assert_eq!(app.panel_data.get("/jobs/0/state"), Some(&craft_plugin::ui::UiValue::Text("posted".into())));
     assert_eq!((app.value, app.begins, app.commits, app.rollbacks), (2, 2, 2, 0));
+}
+/// A panel plugin may import the read-only host query (host@0.1) as a command plugin may: it is
+/// bound when the panel is described and when its entries run, and reads a time budget there.
+#[test]
+fn a_panel_plugin_reads_its_limits_with_host_query() {
+    let mut manifest = panel_manifest();
+    manifest.capabilities.push("host@0.1".into());
+    let query = r#"
+  (import "craft:host/limits@0.1.0" (instance $limits
+    (type $budgets (record (field "fuel" u64) (field "memory-bytes" u64)
+      (field "fuel-left" u64) (field "deadline-ms" u64)))
+    (export "execution-limits" (type $execution-limits (eq $budgets)))
+    (export "get" (func (result $execution-limits)))))
+  (alias export $limits "get" (func $get-limits))
+  (core func $get-limits-lowered (canon lower (func $get-limits) (memory $memory)))
+  (core module $probe-limits
+    (import "q" "get" (func $get (param i32)))
+    (import "q" "memory" (memory 1))
+    (func $check
+      i32.const 128 call $get
+      i32.const 144 i64.load i64.eqz if unreachable end
+      i32.const 152 i64.load i64.eqz if unreachable end)
+    (start $check))
+  (core instance $limits-imports
+    (export "get" (func $get-limits-lowered)) (export "memory" (memory $memory)))
+  (core instance $probe-limits (instantiate $probe-limits (with "q" (instance $limits-imports))))
+"#;
+    let original = panel_component_source();
+    let anchor = "  (export \"__PACKAGE__/ui-provider@__VERSION__\" (instance $provider))";
+    let (package, version) = API.split_once('@').unwrap();
+    let anchor = anchor.replace("__PACKAGE__", package).replace("__VERSION__", version);
+    assert!(original.contains(&anchor));
+    let component = wat::parse_str(original.replace(&anchor, &format!("{query}{anchor}"))).unwrap();
+    check_component(&manifest, &component, RuntimeOptions::default()).unwrap();
+    let (app, declarations) = crate::describe_ui(App::default(), &manifest, &component);
+    assert_eq!(declarations.unwrap(), manifest.runtime.as_ref().unwrap().ui.clone().unwrap());
+    let (app, result) = crate::run(app, &manifest, &component, "make", &json!({}));
+    result.unwrap();
+    assert_eq!((app.commits, app.rollbacks), (1, 0));
 }
 // A panel run keeps the command world's user-storage rules: it needs the granted capability and,
 // like any run, stages settings in the entry's transaction.
