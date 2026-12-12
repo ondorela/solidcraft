@@ -1452,8 +1452,12 @@ fn a_size_refusal_names_the_limit_and_the_size_at_hand() {
             "data".into(),
             Folder { dir: Dir::open_ambient_dir(&root, cap_std::ambient_authority()).unwrap(), path: root.clone(), read: true, write: true },
         );
-        assert!(files::Host::write_file(&mut st, "data".into(), "copy.bin".into(), vec![0; over]).is_err());
-        assert_eq!(refused_limit(&mut st), "file write size (1048576 bytes): 1048577 bytes");
+        // a file write may be as large as an exported file (a CNC program is often several MiB)
+        let big = 3 * MAX_JSON_BYTES;
+        assert!(files::Host::write_file(&mut st, "data".into(), "copy.bin".into(), vec![7; big]).is_ok());
+        let over = crate::native::MAX_FILE_WRITE_BYTES + 1;
+        assert!(files::Host::write_file(&mut st, "data".into(), "copy2.bin".into(), vec![0; over]).is_err());
+        assert_eq!(refused_limit(&mut st), format!("file write size ({} bytes): {} bytes", over - 1, over));
     }
     std::fs::remove_dir_all(root).unwrap();
 

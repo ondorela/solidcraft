@@ -22,6 +22,9 @@ pub const MAX_IMPORTER_COMPONENT_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_IMPORT_CHUNK_BYTES: usize = 1024 * 1024;
 /// The largest file an exporter may return (RFC 0015 §4: 256 MiB output).
 pub const MAX_EXPORT_FILE_BYTES: usize = 256 * 1024 * 1024;
+/// The largest file one `files.write-file` call may write: as large as an exported file, since a
+/// command plugin's output (a CNC program, say) is that kind of file and the call has no append.
+pub const MAX_FILE_WRITE_BYTES: usize = MAX_EXPORT_FILE_BYTES;
 /// Default host deadline ceilings; users may approve larger guest compute budgets.
 pub const MAX_COMMAND_DEADLINE_MS: u64 = 30_000;
 pub const MAX_IMPORTER_DEADLINE_MS: u64 = 600_000;

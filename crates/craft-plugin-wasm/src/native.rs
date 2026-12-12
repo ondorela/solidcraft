@@ -3,7 +3,7 @@ use crate::{ImportRequest, Imported, RuntimeOptions};
 use cap_std::fs::OpenOptionsExt;
 use cap_std::fs::{Dir, OpenOptions};
 use craft_plugin::{
-    CommandSchema, Effect, HostError, Limits, LossReport, MAX_EXPORT_FILE_BYTES, MAX_IMPORT_CHUNK_BYTES, MAX_JOB_CALLS, MAX_JSON_BYTES,
+    CommandSchema, Effect, HostError, Limits, LossReport, MAX_EXPORT_FILE_BYTES, MAX_FILE_WRITE_BYTES, MAX_IMPORT_CHUNK_BYTES, MAX_JOB_CALLS, MAX_JSON_BYTES,
     MAX_MEMORY_MIB, Manifest, PluginHost, Result,
 };
 use serde_json::Value;
@@ -670,8 +670,8 @@ impl<H: PluginHost> files::Host for State<H> {
         }
         self.file_path(&grant, &path, true)?;
         let path: PathBuf = Path::new(&path).components().collect();
-        if data.len() > MAX_JSON_BYTES {
-            return Err(self.fail(size_limit("file write size", MAX_JSON_BYTES, data.len())));
+        if data.len() > MAX_FILE_WRITE_BYTES {
+            return Err(self.fail(size_limit("file write size", MAX_FILE_WRITE_BYTES, data.len())));
         }
         let mut created = Vec::new();
         let write = (|| -> std::io::Result<PathBuf> {
