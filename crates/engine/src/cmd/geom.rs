@@ -90,6 +90,12 @@ pub struct GeomMeshParams {
     /// Triangles in the page (default and most 4096).
     #[serde(default)]
     pub limit: Option<usize>,
+    /// Only the triangles of these faces (persistent face names); default all.
+    #[serde(default)]
+    pub faces: Option<Vec<String>>,
+    /// Also return the face name of each triangle of the page.
+    #[serde(default)]
+    pub with_faces: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -102,6 +108,9 @@ pub struct GeomMeshResult {
     pub triangles: Vec<f64>,
     /// Faces the mesher left out (the rest is meshed).
     pub unmeshed_faces: usize,
+    /// With `with_faces`: the face name of each triangle of the page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub param_warnings: Vec<String>,
 }
@@ -115,7 +124,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .params("body, points: up to 2048 world [x, y, z] in mm, faces?: face names (default all) → points (closest on the exact faces), distances, exact flags; no model changes"),
     CommandSpec::new("geom.mesh", "Body Mesh Page", crate::checked!("geom.mesh", mesh)).icon("inspect").noundo().read_only()
         .contract(&TypedContract::<GeomMeshParams>::new()).output(output_schema_for::<GeomMeshResult>)
-        .params("body, tolerance: chord tolerance mm (>= 0.001), offset?, limit?: <= 4096 → world-mm triangles (9 numbers each) of the body's mesh from offset, and total; call again with offset += limit for the rest; no model changes"),
+        .params("body, tolerance: chord tolerance mm (>= 0.001), offset?, limit?: <= 4096, faces?: face names (only their triangles), with_faces?: bool → world-mm triangles (9 numbers each) of the body's mesh (or of the faces) from offset, and total; with with_faces the face name of each triangle; call again with offset += limit for the rest; no model changes"),
 ];
 
 fn finite(p: &[f64]) -> bool {
@@ -223,16 +232,37 @@ fn mesh(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.world_state()?;
     let b = st.body(&args.body).ok_or_else(|| bad(cmd, format!("no body `{}`", args.body)))?;
     let m = b.body.mesh(&solidcraft_kernel::MeshTolerance::chord(args.tolerance))?;
-    let total = m.triangles.len();
+    let names = solidcraft_doc::naming::face_names(b);
+    let wanted: Option<Vec<usize>> = match &args.faces {
+        None => None,
+        Some(fs) => Some(
+            fs.iter()
+                .map(|f| names.iter().position(|n| n == f).ok_or_else(|| bad(cmd, format!("no face `{f}` on `{}`", b.name))))
+                .collect::<Result<Vec<_>>>()?,
+        ),
+    };
+    if (wanted.is_some() || args.with_faces) && m.tri_face.len() != m.triangles.len() {
+        return Err(bad(cmd, "this body's mesh does not record the face of each triangle"));
+    }
+    // triangles of the selected faces, in mesh order
+    let picked: Vec<usize> = match &wanted {
+        None => (0..m.triangles.len()).collect(),
+        Some(w) => (0..m.triangles.len()).filter(|&i| w.contains(&(m.tri_face[i] as usize))).collect(),
+    };
+    let total = picked.len();
     let end = (args.offset + limit).min(total);
     let mut triangles = Vec::with_capacity(9 * end.saturating_sub(args.offset));
-    for t in m.triangles.get(args.offset..end).unwrap_or(&[]) {
-        for &i in t {
+    let mut faces = Vec::new();
+    for &ti in picked.get(args.offset..end).unwrap_or(&[]) {
+        for &i in &m.triangles[ti] {
             let v = m.positions.get(i as usize).ok_or_else(|| bad(cmd, "mesh triangle names a vertex it does not have"))?;
             triangles.extend([v.x, v.y, v.z]);
         }
+        if args.with_faces {
+            faces.push(names.get(m.tri_face[ti] as usize).cloned().unwrap_or_default());
+        }
     }
     let unmeshed_faces = b.body.unmeshed_faces();
-    serde_json::to_value(GeomMeshResult { body: b.name.clone(), total, offset: args.offset, triangles, unmeshed_faces, param_warnings: vec![] })
+    serde_json::to_value(GeomMeshResult { body: b.name.clone(), total, offset: args.offset, triangles, unmeshed_faces, faces, param_warnings: vec![] })
         .map_err(|e| bad(cmd, e.to_string()))
 }

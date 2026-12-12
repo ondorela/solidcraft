@@ -105,6 +105,27 @@ fn mesh_pages_cover_the_body() {
         offset += n;
     }
     assert_eq!(got, total);
+    // face names per triangle, and a face filter: the side face's triangles
+    // are all on the cylinder, and the faces' totals add up to the body's
+    let named = run(&mut s, "geom.mesh", json!({"body": body, "tolerance": 0.01, "limit": 4096, "with_faces": true}));
+    let fnames: Vec<String> = named["faces"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+    assert_eq!(fnames.len(), total.min(4096));
+    let mut distinct = fnames.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(distinct.len(), 3, "{distinct:?}");
+    let mut sum = 0;
+    for name in &distinct {
+        let r = run(&mut s, "geom.mesh", json!({"body": body, "tolerance": 0.01, "faces": [name]}));
+        let n = r["total"].as_u64().unwrap() as usize;
+        assert_eq!(n, fnames.iter().filter(|f| *f == name).count());
+        let tris = r["triangles"].as_array().unwrap();
+        let side = tris.chunks(3).all(|c| ((f(&c[0]).powi(2) + f(&c[1]).powi(2)).sqrt() - 10.0).abs() < 0.011);
+        let flat = tris.chunks(3).all(|c| f(&c[2]).abs() < 1e-9 || (f(&c[2]) - 20.0).abs() < 1e-9);
+        assert!(side || flat, "face {name}: triangles of more than one face");
+        sum += n;
+    }
+    assert_eq!(sum, total);
 }
 
 #[test]
