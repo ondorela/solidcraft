@@ -453,6 +453,33 @@ pinned to the ribbon keeps its button.
 Pair a label with an [icon](#icons-and-pictures), and put several entries behind one button with
 [`ribbon_groups`](#grouping-ribbon-buttons).
 
+### Translations
+
+A plugin can show its manifest's words in the app's language (Preferences › General › Language).
+It lists them in `extensions.translations`: one table per language id (the app's catalog ids,
+`ja`, `de`, `pt-BR`, ...), each from the English text as the manifest writes it to the text to
+show:
+
+```json
+"extensions": {"translations": {"ja": {"Quick save": "クイック保存", "Machine": "機械"}}}
+```
+
+The host translates, by exact text: the entry's `label` and its slots' `label`s; every `title` and
+`description` of its input schema (its properties, `oneOf` / `anyOf` choices and nested objects,
+not `const`, `enum` or `default` values); and its panels' titles, toolbar and button labels, tab
+labels, form field labels, table column labels, chart series labels and workspace names. A text
+a table lacks stays as written. A language without its own table uses its base language's
+(`pt` for `pt-BR`). Changing the language switches them without a restart.
+
+`extensions` is inert metadata, so a host without translations installs the plugin and shows the
+English. A malformed table (not an object of languages, a language id that is not one, a text or
+translation that is empty, longer than 1,024 characters or has control characters, more than 64
+languages or 4,096 texts a language) is refused at install and by `plugin.check`. The tables
+count toward the manifest's size limit.
+
+What the plugin writes itself (panel data, messages) it translates itself: it reads the app's
+language with `craft:host/locale@0.1.0` ([below](#versions)).
+
 ### Grouping ribbon buttons
 
 By default, every entry has its own button in the Model tab's **Plugins** group, including a
@@ -1443,6 +1470,14 @@ has no fuel or time limit, so it reads `fuel` and `deadline-ms` as the largest `
 `fuel-left` as nearly that) and `memory-bytes` as 4 GiB: an importer that checks a file's size against its budget
 should read it here rather than assume its manifest's. Host calls do not consume guest execution
 time. The query uses one host call and does not raise any limit.
+
+Plugins can read the app's display language through the additive import
+`craft:host/locale@0.1.0` (same file). Declare required `host@0.1` when importing it. Its
+`language()` returns the catalog id of the language the window shows (`en`, `ja`, `de`, `pt-BR`,
+...), the same in every entry, job and listener of the window; a host without a language choice
+(the CLI, the MCP server) returns `en`. Use it for the words the plugin writes itself; the
+manifest's own words are translated by the host ([Translations](#translations)). The query uses
+one host call.
 
 This interface is linked alongside both plugin WIT versions; existing imports and worlds stay
 unchanged. Older guests need no rebuild. A guest importing limits requires a host release that
