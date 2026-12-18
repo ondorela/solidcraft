@@ -76,6 +76,10 @@ fn link_host_query<H: PluginHost + 'static>(linker: &mut Linker<State<H>>, grant
                 deadline_ms: u64::try_from(context.data().deadline.remaining.as_millis()).unwrap_or(u64::MAX),
             },))
         })?;
+        linker.instance("craft:host/locale@0.1.0")?.func_wrap("language", |mut context: wasmtime::StoreContextMut<'_, State<H>>, (): ()| {
+            context.data_mut().check().map_err(|_| wasmtime::Error::msg("plugin locale query refused"))?;
+            Ok((context.data().host.language(),))
+        })?;
     }
     Ok(())
 }

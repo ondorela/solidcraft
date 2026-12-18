@@ -25,3 +25,12 @@ interface limits {
     }
     get: func() -> execution-limits;
 }
+
+// Additive import, with host@0.1 like limits: the app's display language, so a plugin can write
+// the words it shows itself (panel data, messages) in it. Its manifest's own words are translated
+// by the host from `extensions.translations`.
+interface locale {
+    // The language as one of the app's catalog ids: "en", "ja", "de", "pt-BR", ...
+    // "en" where the host has no language choice (a CLI).
+    language: func() -> string;
+}

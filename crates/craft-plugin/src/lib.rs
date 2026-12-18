@@ -83,6 +83,7 @@ pub mod dialog;
 pub mod images;
 mod input;
 pub mod layout;
+pub mod locale;
 mod schema_order;
 mod schema_refs;
 pub mod swatches;
@@ -417,6 +418,13 @@ pub trait PluginHost {
     /// returned valid JSON and before the transaction commits. Not a guest capability; hosts
     /// that do not report it need not implement it.
     fn run_usage(&mut self, _usage: RunUsage) {}
+
+    /// The app's display language for this run, as a catalog id (`en`, `ja`, `pt-BR`), for the
+    /// words the plugin writes itself (`craft:host/locale`, with `host@0.1`). Hosts without a
+    /// language choice (a CLI) say `en`.
+    fn language(&self) -> String {
+        "en".to_owned()
+    }
 
     /// Request a populated form. Programs refuse; interactive hosts defer opening until success.
     fn open_form(&mut self, entry: &str, _params: &Value) -> Result<()> {
@@ -1653,6 +1661,7 @@ pub fn parse_manifest_with_layouts(
     }
     check_storage(&manifest)?;
     check_screens(&manifest)?;
+    locale::Translations::read(&manifest.extensions)?;
     let has_ui = manifest.capabilities.iter().any(|cap| cap.starts_with("ui@"));
     if has_ui && manifest.runtime.as_ref().is_none_or(RuntimeManifest::is_importer) {
         return Err(invalid("capabilities", "ui requires a command plugin runtime"));
