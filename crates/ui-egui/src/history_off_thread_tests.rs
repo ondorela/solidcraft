@@ -3206,6 +3206,7 @@ fn listener_panel_adoption_budgets_the_panels_still_open_at_completion() {
             data,
             visible: Default::default(),
             visibility_revision: Default::default(),
+            translations: Default::default(),
         }
     }
     let mut h = Harness::new();

@@ -174,6 +174,8 @@ fn default_height(requested: Option<f32>, min_height: f32) -> f32 {
 
 /// Merge writes and capture data once per egui frame. No plugin code runs here.
 pub(super) fn sync(app: &mut crate::SolveApp) -> PanelResult<()> {
+    // Plugins follow the language preference: told on their next run, their words shown now.
+    crate::plugin_menu::follow_language(app);
     // Restore the actual workspace before consuming a guest visibility request.
     if app.panel_runtime.as_ref().and_then(|integration| integration.preferences.as_ref()).is_some_and(|preferences| preferences.pending.is_some()) {
         return Ok(());

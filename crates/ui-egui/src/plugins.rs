@@ -122,6 +122,9 @@ pub struct Plugin {
     pub screen_shader: Option<(String, String)>,
     /// Its screen draws frames (`runtime.screen`); without them its shader draws it alone.
     pub screen_frames: bool,
+    /// Its own translations of its manifest's words (`extensions.translations`), which
+    /// [`localize`] applies to `entries` and `declarations` for the display language.
+    pub translations: craft_plugin::locale::Translations,
 }
 
 /// A folder under the plugins directory that is not a plugin.
@@ -202,6 +205,7 @@ fn check(m: Manifest, folder: &str) -> Result<Plugin, String> {
         screen: None,
         screen_shader: None,
         screen_frames: false,
+        translations: Default::default(),
     })
 }
 
@@ -296,6 +300,7 @@ fn read_plugin(dir: &Path, folder: &str) -> Result<(Plugin, bool), String> {
     plugin.screen_shader = screen_shader;
     plugin.pictures = pictures;
     plugin.updates = parsed.updates.map(|updates| updates.github);
+    plugin.translations = craft_plugin::locale::Translations::read(&parsed.extensions).unwrap_or_default();
     plugin.themes = themes;
     let executable = parsed.runtime.is_some();
     // A screen drawn by a shader alone, or (below) one with frames.
@@ -313,6 +318,17 @@ fn read_plugin(dir: &Path, folder: &str) -> Result<(Plugin, bool), String> {
     plugin.images = crate::plugin_images::load_with_groups(dir, &plugin.id, &plugin.entries, &plugin.ribbon_groups);
     plugin.swatches = crate::plugin_images::load_swatches(dir, &plugin.entries);
     Ok((plugin, executable))
+}
+
+/// Shows `plugin`'s ribbon and menu labels, entry forms and panel words in `language` (a catalog
+/// id), from its own translations; a word without one stays in English. Read the plugin again
+/// before showing it in another language.
+pub(crate) fn localize(plugin: &mut Plugin, language: &str) {
+    let Some(table) = plugin.translations.table(language).cloned() else { return };
+    for entry in &mut plugin.entries {
+        craft_plugin::locale::localize_entry(entry, &table);
+    }
+    craft_plugin::locale::localize_declarations(&mut plugin.declarations, &table);
 }
 
 /// The entry names the docked panels of `ui` run: buttons, toolbar buttons, form field changes,
@@ -2658,6 +2674,7 @@ mod tests {
             screen: None,
             screen_shader: None,
             screen_frames: false,
+            translations: Default::default(),
             id: "ftc-frc-parts".into(),
             name: "FTC and FRC parts".into(),
             version: "0.1.0".into(),

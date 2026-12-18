@@ -10,6 +10,8 @@ pub struct PanelPackage {
     pub visible: BTreeMap<String, bool>,
     /// Explicit guest visibility requests; user docking and closing stays in the workspace layout.
     pub visibility_revision: BTreeMap<String, u64>,
+    /// The manifest's own translations (`extensions.translations`), for the panels' words.
+    pub translations: craft_plugin::locale::Translations,
 }
 
 #[derive(Clone, Debug)]
@@ -42,6 +44,7 @@ pub(super) fn register_package(session: &mut Session, package: &Package) -> Resu
             data: declarations.panels.iter().map(|panel| (panel.id.clone(), ui::PanelData::default())).collect(),
             visible: declarations.panels.iter().map(|panel| (panel.id.clone(), panel.initially_visible)).collect(),
             visibility_revision: declarations.panels.iter().map(|panel| (panel.id.clone(), 0)).collect(),
+            translations: craft_plugin::locale::Translations::read(&package.manifest.extensions).unwrap_or_default(),
         },
     );
     Ok(())
@@ -76,7 +79,10 @@ impl Session {
             }
         }
     }
+    /// The panels to draw, with their words in the display language ([`super::ui_language`]).
     pub fn plugin_panels(&self) -> Vec<PanelSnapshot> {
+        let language = super::ui_language();
+        let language = language.as_str();
         self.plugin_state
             .panels
             .iter()
@@ -88,7 +94,13 @@ impl Session {
                     plugin_name: package.name.clone(),
                     approval: package.approval.clone(),
                     ui_version: package.declarations.ui_version,
-                    panel: panel.clone(),
+                    panel: {
+                        let mut panel = panel.clone();
+                        if let Some(table) = package.translations.table(language) {
+                            craft_plugin::locale::localize_panel(&mut panel, table);
+                        }
+                        panel
+                    },
                     data: package.data.get(&panel.id).cloned().unwrap_or_default(),
                     visible: package.visible.get(&panel.id).copied().unwrap_or(true),
                     visibility_revision: package.visibility_revision.get(&panel.id).copied().unwrap_or(0),

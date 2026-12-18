@@ -1222,8 +1222,10 @@ pub(crate) fn missing_groups(app: &SolveApp, plugin: &Listed) -> Vec<String> {
 /// runs none of its code.
 pub(crate) fn list(app: &SolveApp, dir: Option<&Path>) -> Vec<Listed> {
     let (mut listed, _) = crate::plugins::inventory(dir, app.session.plugin_state.packages.values());
+    let language = solidcraft_ui_text::effective_language(&app.preferences.language);
     for plugin in &mut listed {
         plugin.disabled = !crate::plugins::enabled(app, &plugin.id);
+        crate::plugins::localize(plugin, language);
     }
     listed
 }
@@ -1375,11 +1377,27 @@ pub(crate) fn refresh(app: &mut SolveApp) {
 pub(crate) fn adopt(app: &mut SolveApp, plugins: &[Listed]) {
     solidcraft_engine::plugin::sync_panels(&mut app.session);
     let mut listed = plugins.to_vec();
+    let language = solidcraft_ui_text::effective_language(&app.preferences.language);
     for plugin in &mut listed {
         plugin.disabled = !crate::plugins::enabled(app, &plugin.id);
+        crate::plugins::localize(plugin, language);
     }
     app.plugin_menu.listed = listed;
     app.plugin_menu.loaded = true;
+}
+
+/// Follow the language preference: tell plugins the display language and, when it changed, read
+/// the installed plugins again so their labels, forms and panels show in it. Once a frame; reads
+/// no file unless the language changed.
+pub(crate) fn follow_language(app: &mut SolveApp) {
+    let language = solidcraft_ui_text::effective_language(&app.preferences.language);
+    if solidcraft_engine::plugin::ui_language() == language {
+        return;
+    }
+    solidcraft_engine::plugin::set_ui_language(language);
+    if app.plugin_menu.loaded {
+        refresh(app);
+    }
 }
 
 /// Run the Plugins menu's row `id` (from the menu or the File submenu).

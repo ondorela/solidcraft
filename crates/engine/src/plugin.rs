@@ -1186,10 +1186,32 @@ fn storage_error(call: &str, error: crate::EngineError) -> HostError {
     }
 }
 
+/// The app's display language for plugins: the window sets it from its language preference, so
+/// a run on any thread (a job, a listener) says the same; `en` until it does (a CLI, MCP).
+static UI_LANGUAGE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+
+/// Set the display language plugins are told and their manifests' words are shown in: a
+/// catalog id (`en`, `ja`, `pt-BR`).
+pub fn set_ui_language(id: &str) {
+    if let Ok(mut language) = UI_LANGUAGE.write()
+        && *language != id
+    {
+        id.clone_into(&mut language);
+    }
+}
+
+/// The display language plugins are told ([`set_ui_language`]); `en` when none was set.
+pub fn ui_language() -> String {
+    UI_LANGUAGE.read().ok().map(|language| language.clone()).filter(|language| !language.is_empty()).unwrap_or_else(|| "en".to_owned())
+}
+
 /// The commands an importer may run on its own design to check it: they read the model, and
 /// `timeline.roll_to` moves only that private session's marker.
 pub const EVALUATE_COMMANDS: &[&str] = &["document.inspect", "inspect.measure", "model.edges", "model.faces", "timeline.roll_to"];
 impl PluginHost for SolidCraftHost {
+    fn language(&self) -> String {
+        ui_language()
+    }
     fn importer_stage(&mut self, plugin: &str, preparing: bool) {
         solidcraft_doc::progress::importer_stage(Some((plugin, preparing)));
     }

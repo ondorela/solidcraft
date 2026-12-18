@@ -1790,6 +1790,7 @@ mod tests {
             screen: None,
             screen_shader: None,
             screen_frames: false,
+            translations: Default::default(),
         }
     }
 
@@ -1926,6 +1927,7 @@ mod tests {
             data: Default::default(),
             visible: Default::default(),
             visibility_revision: Default::default(),
+            translations: Default::default(),
         };
         package.visible.insert("notes".into(), false);
         h.app.session.plugin_state.panels.insert(plugin.id.clone(), package);
@@ -1988,6 +1990,7 @@ mod tests {
             data: Default::default(),
             visible: Default::default(),
             visibility_revision: Default::default(),
+            translations: Default::default(),
         };
         package.visible.insert("operations".into(), false);
         h.app.session.plugin_state.panels.insert(plugin.id.clone(), package);
