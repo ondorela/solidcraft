@@ -438,6 +438,8 @@ fn case_grants(manifest: &Manifest, approval: &str, tests: &Path, work: &Path, c
         fuel: wanted.fuel,
         memory_mib: wanted.memory_mib,
         input_folder: wanted.input_folder,
+        // A test case never starts the package's own programs (plugin.run-program).
+        programs: Default::default(),
     };
     solidcraft_engine::plugin::validate_grants(manifest, &grants).map_err(|e| format!("grants: {e}"))?;
     // Only a grant the app accepts is seeded from its fixture.
