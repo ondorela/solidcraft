@@ -687,6 +687,12 @@ pub struct Permissions {
     pub input_folder: bool,
     /// Reserved: refused in this API regardless of app grants.
     pub net: bool,
+    /// Programs in the package the plugin may start (`plugin.run-program`), each approved at
+    /// install by name. A program runs outside the plugin's sandbox, with the user's rights: the
+    /// install shows each one, and the host starts only the file whose SHA-256 the manifest names.
+    /// (ondorela/solidcraft fork.)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub programs: Vec<ProgramPermission>,
 }
 impl Permissions {
     pub fn validate(&self) -> Result<()> {
@@ -705,8 +711,46 @@ impl Permissions {
                 return Err(invalid("runtime.permissions.files", "distinct named grants must request read or write"));
             }
         }
+        if self.programs.len() > 4 {
+            return Err(invalid("runtime.permissions.programs", "at most 4 programs"));
+        }
+        let mut names = BTreeSet::new();
+        for program in &self.programs {
+            if !valid_id(&program.name) || !names.insert(&program.name) {
+                return Err(invalid("runtime.permissions.programs", "distinct program names: lowercase letters, digits and dashes"));
+            }
+            if !valid_package_path(&program.path) {
+                return Err(invalid("runtime.permissions.programs", "`path` must be a plain relative path in the package (no `..`, no leading `/`)"));
+            }
+            if program.sha256.len() != 64 || !program.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+                return Err(invalid("runtime.permissions.programs", "`sha256` must be 64 lowercase hexadecimal digits"));
+            }
+        }
         Ok(())
     }
+}
+
+/// A program in the package a plugin may start (`runtime.permissions.programs`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProgramPermission {
+    /// The name the plugin starts it by, and the install shows.
+    pub name: String,
+    /// Its file, relative to the package's folder.
+    pub path: String,
+    /// The SHA-256 of that file, lowercase hexadecimal: the install refuses a package whose file
+    /// differs, and the host refuses to start a file that changed since.
+    pub sha256: String,
+}
+
+/// A plain relative path inside a package: `/`-separated names, none empty, `.` or `..`, no
+/// backslash, drive or control character.
+pub fn valid_package_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 255
+        && !path.contains(['\\', ':'])
+        && !path.chars().any(char::is_control)
+        && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]

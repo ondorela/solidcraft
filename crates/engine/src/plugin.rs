@@ -74,6 +74,10 @@ pub struct Grants {
     /// `input_folder`), approved at install.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub input_folder: bool,
+    /// Programs in the package (its manifest's `programs`) the user let it start, by name,
+    /// approved at install (ondorela/solidcraft fork).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub programs: BTreeSet<String>,
 }
 
 /// The consent and per-user settings half of [`AppState`], behind a box.
@@ -382,6 +386,13 @@ fn validate_manifest(manifest: Manifest) -> Result<Manifest> {
         }
         let storage = manifest.granted_capabilities().iter().any(|capability| capability.starts_with("storage@"));
         for command in &runtime.commands {
+            // Not a catalog command: offered only to a plugin with approved programs.
+            if command == programs::COMMAND {
+                if runtime.permissions.programs.is_empty() {
+                    return Err(refuse("runtime.commands", format!("`{command}` starts a program of the package: name it in runtime.permissions.programs")));
+                }
+                continue;
+            }
             if command.starts_with("storage.") && !storage {
                 return Err(refuse("runtime.commands", format!("`{command}` needs the storage capability: add \"storage@0.1\" to capabilities")));
             }
@@ -558,6 +569,11 @@ fn resolve_grant_paths(params: &Value, grants: &[(&str, &Path)]) -> std::io::Res
 pub fn command_group(id: &str) -> Option<&'static str> {
     // Whether the run is a preview: it reads nothing past the run itself.
     if id == "plugin.preview" {
+        return None;
+    }
+    // Starting a package's own program is granted per program (runtime.permissions.programs),
+    // not with the `plugin` group, which manages plugins (ondorela/solidcraft fork).
+    if id == programs::COMMAND {
         return None;
     }
     // Closing a design blanks the host session and drops its path, like `doc.new`.
@@ -786,6 +802,7 @@ fn update_dialog_with_schema(
             messages: Vec::new(),
             usage: None,
             user_data: None,
+            programs: Vec::new(),
         };
         let (_, result) = craft_plugin_wasm::dialog_fields(
             host,
@@ -1013,6 +1030,12 @@ fn run_package(
             }
         }
         let groups: BTreeSet<String> = rt.permissions.command_groups.intersection(&grants.command_groups).cloned().collect();
+        let programs = if read_only {
+            Vec::new()
+        } else {
+            let dir = session.plugin_state.packages.get(&package.manifest.id).map(PathBuf::from).or_else(|| session.plugin_state.plugins_dir().map(|d| d.join(&package.manifest.id)));
+            programs::approved(&rt.permissions.programs, &grants.programs, dir.as_deref())
+        };
         let mut scratch = session.scratch();
         panels::register_package(&mut scratch, &package)?;
         scratch.plugin_state.workspace_hook = read_only;
@@ -1038,6 +1061,7 @@ fn run_package(
             messages: Vec::new(),
             usage: None,
             user_data: None,
+            programs,
         };
         let approved = host.granted_folders();
         let file_read_folders = approved_file_folders(&approved, &rt.permissions.files, false);
@@ -1085,6 +1109,7 @@ mod import;
 pub mod import_consent;
 pub mod install;
 pub mod messages;
+pub mod programs;
 #[cfg(not(target_arch = "wasm32"))]
 mod package;
 mod panels;
@@ -1129,6 +1154,9 @@ pub struct SolidCraftHost {
     usage: Option<craft_plugin::RunUsage>,
     /// User settings staged for this call; never copied into a document or undo snapshot.
     user_data: Option<user_storage::Pending>,
+    /// The programs in the package the user let this run start (`plugin.run-program`); none in
+    /// read entries, hooks, imports and exports.
+    programs: Vec<programs::Program>,
 }
 
 impl SolidCraftHost {
@@ -1276,6 +1304,7 @@ impl PluginHost for SolidCraftHost {
         storage::read_document(s, plugin, offset, len).map(|(data, _)| data).map_err(|e| storage_error("storage.get-document", e))
     }
     fn command_catalog(&self) -> Vec<CommandSchema> {
+        let own_programs = (!self.programs.is_empty()).then(programs::schema);
         crate::command_specs()
             .iter()
             .filter(|c| c.planned.is_none())
@@ -1286,6 +1315,7 @@ impl PluginHost for SolidCraftHost {
                 effect: c.effect,
                 group: command_group(c.id).map(String::from),
             })
+            .chain(own_programs)
             .collect()
     }
     fn run_command(&mut self, name: &str, params: &Value) -> craft_plugin::Result<Value> {
@@ -1301,6 +1331,15 @@ impl PluginHost for SolidCraftHost {
                 || catalog_command(name).is_none_or(|command| command.effect != Effect::Read))
         {
             return Err(HostError::PermissionDenied { permission: format!("edit command {name} from read entry") });
+        }
+        // A package's own program (ondorela/solidcraft fork): only from the plugin's own command
+        // entries, never a listener (refused above: not a catalog command) or a hook.
+        if name == programs::COMMAND {
+            if self.session.plugin_state.workspace_hook || self.session.plugin_state.listener_design.is_some() {
+                return Err(HostError::PermissionDenied { permission: format!("{name} from a read entry or hook") });
+            }
+            let (program, file) = programs::resolve(&self.programs, &self.session.plugin_state.file_grants, params)?;
+            return programs::start(&program, file.as_deref());
         }
         // A workspace hook may not reach files: only the input readers, which are confined to
         // read-only folders, and no other grouped command, whatever its declared effect.

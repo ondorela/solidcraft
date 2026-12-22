@@ -66,6 +66,10 @@ pub enum InstallError {
     MissingModule(String),
     #[error("the .zip has no {0}, which plugin.json names in themes")]
     MissingTheme(String),
+    #[error("the .zip has no {0}, which plugin.json names in programs")]
+    MissingProgram(String),
+    #[error("{0} in the .zip is not the program plugin.json names: its SHA-256 differs")]
+    ProgramChanged(String),
     /// The module is missing and the .zip holds Rust sources: most likely the "Source code"
     /// archive that GitHub lists beside a release, not the plugin's own .zip (#16736).
     #[error(
@@ -184,6 +188,17 @@ pub fn from_files(files: Vec<safe_zip::File>, archive: String) -> Result<Unpacke
         let source = files.iter().any(|f| f.path == "Cargo.toml" || f.path.ends_with(".rs"));
         let module = runtime.module.clone();
         return Err(if source { InstallError::SourceOnly(module) } else { InstallError::MissingModule(module) });
+    }
+    // A program the plugin may start is the very file the manifest names, by its hash.
+    if let Some(runtime) = &manifest.runtime {
+        for program in &runtime.permissions.programs {
+            let Some(file) = files.iter().find(|f| f.path == program.path) else {
+                return Err(InstallError::MissingProgram(program.path.clone()));
+            };
+            if format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&file.bytes)) != program.sha256 {
+                return Err(InstallError::ProgramChanged(program.path.clone()));
+            }
+        }
     }
     // Removal walks every file and folder up to a fixed count, so an install must not create more.
     let mut folders = std::collections::BTreeSet::new();

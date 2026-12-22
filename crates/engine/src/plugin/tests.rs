@@ -233,6 +233,7 @@ fn deferred_forms_are_scoped_to_interactive_plugin_entries_and_rollback() {
         groups: BTreeSet::new(),
         file_folders: vec![],
         file_read_folders: vec![],
+        programs: Vec::new(),
         evaluation: None,
         forms: vec![],
         form_source: Some(("sample".into(), parse_manifest(&serde_json::to_vec(&manifest()).unwrap(), "sample").unwrap().runtime.unwrap().entries)),
@@ -562,6 +563,51 @@ fn layout_file_refuses_file_and_directory_links() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// A package's program (ondorela/solidcraft fork): the install takes exactly the file the manifest
+/// names by its hash, and approves it only by a name the manifest asks for.
+#[test]
+fn a_programs_file_must_be_in_the_package_with_the_hash_its_manifest_names() {
+    use sha2::Digest;
+    let program = b"MZ the approved program".to_vec();
+    let mut m = panel_manifest();
+    m["runtime"]["permissions"]["programs"] =
+        json!([{"name": "viewer", "path": "bin/viewer.exe", "sha256": format!("{:x}", sha2::Sha256::digest(&program))}]);
+    let files = |m: &Value, exe: Option<&[u8]>| {
+        let mut files = vec![
+            solidcraft_io::safe_zip::File { path: "plugin.json".into(), bytes: serde_json::to_vec(m).unwrap() },
+            solidcraft_io::safe_zip::File { path: "plugin.wasm".into(), bytes: b"\0asm".to_vec() },
+        ];
+        if let Some(exe) = exe {
+            files.push(solidcraft_io::safe_zip::File { path: "bin/viewer.exe".into(), bytes: exe.to_vec() });
+        }
+        files
+    };
+    // the command that starts it: listed like a catalog command, only with programs to start
+    m["runtime"]["commands"] = json!([programs::COMMAND]);
+    let installed = install::from_files(files(&m, Some(&program)), String::new()).unwrap();
+    let mut without = m.clone();
+    without["runtime"]["permissions"].as_object_mut().unwrap().remove("programs");
+    let error = install::from_files(files(&without, None), String::new()).unwrap_err().to_string();
+    assert!(error.contains(programs::COMMAND) && error.contains("runtime.permissions.programs"), "{error}");
+    assert_eq!(command_group(programs::COMMAND), None, "not the `plugin` group, which manages plugins");
+    let schema = programs::schema();
+    assert!(schema.name == programs::COMMAND && schema.effect == craft_plugin::Effect::Edit && schema.group.is_none());
+    let error = install::from_files(files(&m, Some(b"MZ another program")), String::new()).unwrap_err().to_string();
+    assert!(error.contains("bin/viewer.exe") && error.contains("SHA-256"), "{error}");
+    let error = install::from_files(files(&m, None), String::new()).unwrap_err().to_string();
+    assert!(error.contains("bin/viewer.exe") && error.contains("programs"), "{error}");
+    for (path, sha) in [("../viewer.exe", "0".repeat(64)), ("bin/viewer.exe", "ABC".into())] {
+        let mut bad = m.clone();
+        bad["runtime"]["permissions"]["programs"][0]["path"] = json!(path);
+        bad["runtime"]["permissions"]["programs"][0]["sha256"] = json!(sha);
+        assert!(install::from_files(files(&bad, Some(&program)), String::new()).is_err(), "{path} {sha}");
+    }
+    let approve = |names: &[&str]| Grants { programs: names.iter().map(|n| n.to_string()).collect(), ..Grants::default() };
+    assert!(validate_grants(&installed.manifest, &approve(&["viewer"])).is_ok());
+    assert!(validate_grants(&installed.manifest, &approve(&[])).is_ok());
+    assert!(validate_grants(&installed.manifest, &approve(&["other"])).is_err());
+}
+
 #[test]
 fn layout_file_budgets_are_separate_from_manifest_and_count_distinct_files() {
     let mut m = panel_manifest();
@@ -620,6 +666,7 @@ fn design_host(session: Session) -> SolidCraftHost {
         groups: BTreeSet::new(),
         file_folders: Vec::new(),
         file_read_folders: Vec::new(),
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,
@@ -713,6 +760,7 @@ fn panel_host() -> SolidCraftHost {
         groups: BTreeSet::new(),
         file_folders: Vec::new(),
         file_read_folders: Vec::new(),
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,
@@ -878,6 +926,7 @@ fn an_importer_checks_its_own_design_apart_from_the_open_one() {
         groups: BTreeSet::new(),
         file_folders: Vec::new(),
         file_read_folders: Vec::new(),
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,
@@ -914,6 +963,7 @@ fn every_built_command_is_reachable_and_sensitive_ones_need_their_group() {
         groups: BTreeSet::new(),
         file_folders: Vec::new(),
         file_read_folders: Vec::new(),
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,
@@ -968,6 +1018,7 @@ fn plugin_log_messages_accumulate_with_levels_and_appear_in_run_result() {
         groups: BTreeSet::new(),
         file_folders: Vec::new(),
         file_read_folders: Vec::new(),
+        programs: Vec::new(),
         evaluation: None,
         input_folders: Vec::new(),
         forms: Vec::new(),
@@ -1055,6 +1106,7 @@ fn read_only_folder_allows_step_insert_but_refuses_file_writes() {
         groups: BTreeSet::from(["file".into()]),
         file_folders: Vec::new(),
         file_read_folders: vec![read.clone()],
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,
@@ -1093,6 +1145,7 @@ fn file_commands_name_files_in_granted_folders_by_the_grants_name() {
         groups: BTreeSet::from(["file".into()]),
         file_folders: vec![outbox.clone()],
         file_read_folders: vec![outbox.clone(), input.clone()],
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,
@@ -1158,6 +1211,7 @@ fn link_commands_read_designs_in_granted_folders_by_the_grants_name() {
         groups: BTreeSet::from(["file".into()]),
         file_folders: Vec::new(),
         file_read_folders: vec![lib.clone()],
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,
@@ -1246,6 +1300,7 @@ fn native_file_commands_preserve_caller_scope_and_default_hidden_restrictions() 
             usage: None,
             user_data: None,
             file_read_folders: vec![granted.clone()],
+            programs: Vec::new(),
             transaction: None,
             sketch_exits: Vec::new(),
             groups: BTreeSet::from(["file".into()]),
@@ -1284,6 +1339,7 @@ fn a_sensitive_command_is_refused_unless_granted_and_a_granted_file_command_sees
         groups: BTreeSet::new(),
         file_folders: Vec::new(),
         file_read_folders: Vec::new(),
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,
@@ -1323,6 +1379,7 @@ fn nested_plugin_edits_save_their_current_token_without_retagging_at_acceptance(
         groups: BTreeSet::from(["file".to_string()]),
         file_folders: vec![folder.0.clone()],
         file_read_folders: Vec::new(),
+        programs: Vec::new(),
         evaluation: None,
         messages: Vec::new(),
         usage: None,
@@ -1366,6 +1423,7 @@ fn a_command_in_another_spelling_is_never_granted() {
         groups: BTreeSet::new(),
         file_folders: Vec::new(),
         file_read_folders: Vec::new(),
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,
@@ -3418,6 +3476,7 @@ mod native {
             groups: BTreeSet::new(),
             file_folders: Vec::new(),
             file_read_folders: Vec::new(),
+            programs: Vec::new(),
             evaluation: None,
             messages: Vec::new(),
             usage: None,
@@ -3567,6 +3626,7 @@ mod native {
                     Grants {
                         package_hash: Some(read_package(&f.path()).unwrap().approval),
                         command_groups: BTreeSet::new(),
+                        programs: BTreeSet::new(),
                         folders: s.plugin_state.file_grants.clone(),
                         fuel: None,
                         memory_mib: None,
@@ -3591,6 +3651,7 @@ mod native {
                     groups: BTreeSet::new(),
                     file_folders: Vec::new(),
                     file_read_folders: Vec::new(),
+                    programs: Vec::new(),
                     evaluation: None,
                     forms: Vec::new(),
                     form_source: None,
@@ -3627,6 +3688,7 @@ mod native {
             s.plugin_state.grants.insert(
                 "sample".into(),
                 Grants {
+                    programs: BTreeSet::new(),
                     package_hash: Some(read_package(&f.path()).unwrap().approval),
                     command_groups: BTreeSet::from(["file".into()]),
                     folders: vec![FileGrant { name: "outbox".into(), folder: outbox.clone(), read: true, write }],
@@ -4633,6 +4695,7 @@ fn command_effects_are_explicit_and_independent_of_undo() {
         groups: BTreeSet::new(),
         file_folders: Vec::new(),
         file_read_folders: Vec::new(),
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,
@@ -4704,6 +4767,7 @@ fn granted_roots_allow_hidden_ancestors_but_exclude_hidden_descendants() {
         groups: BTreeSet::new(),
         file_folders: Vec::new(),
         file_read_folders: Vec::new(),
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,
@@ -4742,6 +4806,7 @@ fn a_write_may_reach_a_missing_folder_exactly_when_its_nearest_existing_folder_i
         groups: BTreeSet::new(),
         file_folders: Vec::new(),
         file_read_folders: Vec::new(),
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,
@@ -7256,6 +7321,7 @@ fn user_storage_host(root: &Path, id: &str) -> SolidCraftHost {
         groups: BTreeSet::new(),
         file_folders: Vec::new(),
         file_read_folders: Vec::new(),
+        programs: Vec::new(),
         evaluation: None,
         messages: Vec::new(),
         usage: None,
@@ -7708,6 +7774,7 @@ fn annotated_folders_need_bound_ui_consent_or_a_current_read_approval() {
         groups: BTreeSet::new(),
         file_folders: Vec::new(),
         file_read_folders: Vec::new(),
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,
@@ -8109,6 +8176,7 @@ fn a_design_a_plugin_links_keeps_the_plugins_folders_for_later_reads() {
         groups: BTreeSet::from(["file".into()]),
         file_folders: vec![library.clone()],
         file_read_folders: vec![library.clone()],
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,
@@ -8151,6 +8219,7 @@ fn the_links_of_a_design_a_plugin_opens_keep_the_plugins_folders() {
         groups: BTreeSet::from(["doc".into(), "file".into()]),
         file_folders: vec![library.clone()],
         file_read_folders: vec![library.clone()],
+        programs: Vec::new(),
         evaluation: None,
         forms: Vec::new(),
         form_source: None,

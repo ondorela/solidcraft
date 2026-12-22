@@ -138,6 +138,14 @@ pub(crate) fn described(app: &mut SolveApp, path: String, plugin: Value) {
         fuel: fuel_request(&plugin, app.preferences.plugin_max_fuel),
         memory_mib: memory_request(&plugin, app.preferences.plugin_max_memory_mib),
         input_folder: permissions.and_then(|p| p.get("input_folder")).and_then(Value::as_bool).unwrap_or(false),
+        // Each program is a line of the question (`permission_lines`): installing approves them.
+        programs: permissions
+            .and_then(|p| p.get("programs"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p.get("name").and_then(Value::as_str).map(str::to_string))
+            .collect(),
     };
     let update = match crate::plugin_updates::prepare(app, &path, &plugin) {
         None => false,
@@ -231,6 +239,11 @@ pub(crate) fn permission_lines(plugin: &Value) -> Vec<String> {
     }
     if permissions.and_then(|p| p.get("clock")).and_then(Value::as_bool).unwrap_or(false) {
         lines.push(tr!("plugin_install.clock").to_string());
+    }
+    for program in permissions.and_then(|p| p.get("programs")).and_then(Value::as_array).into_iter().flatten() {
+        let name = program.get("name").and_then(Value::as_str).unwrap_or_default();
+        let path = program.get("path").and_then(Value::as_str).unwrap_or_default();
+        lines.push(tr!("plugin_install.program", name = name, path = path));
     }
     for panel in plugin.get("panels").and_then(Value::as_array).into_iter().flatten() {
         if let Some(title) = panel.get("title").and_then(Value::as_str) {
@@ -330,6 +343,9 @@ fn permission_changes(old: &solidcraft_engine::plugin::Grants, new: &solidcraft_
         }
         if let Some(memory) = grants.memory_mib {
             entries.insert((5, memory.to_string()), tr!("plugin_install.comparison_memory", value = &memory.to_string()));
+        }
+        for program in &grants.programs {
+            entries.insert((6, program.clone()), tr!("plugin_install.comparison_program", name = program));
         }
         entries
     }
@@ -501,7 +517,7 @@ pub(crate) fn install_now(app: &mut SolveApp, ask: &Ask) {
             })
         })
         .collect();
-    let mut params = json!({"approval": text(&ask.plugin, "approval"), "archive": text(&ask.plugin, "archive"), "replace": replace, "approve":{"command_groups":ask.grants.command_groups,"folders":folders,"fuel":ask.grants.fuel,"memory_mib":ask.grants.memory_mib,"input_folder":ask.grants.input_folder}});
+    let mut params = json!({"approval": text(&ask.plugin, "approval"), "archive": text(&ask.plugin, "archive"), "replace": replace, "approve":{"command_groups":ask.grants.command_groups,"folders":folders,"fuel":ask.grants.fuel,"memory_mib":ask.grants.memory_mib,"input_folder":ask.grants.input_folder,"programs":ask.grants.programs}});
     if let Some(fields) = params.as_object_mut() {
         fields.insert(if ask.plugin.get("source").is_some() { "url" } else { "path" }.into(), json!(ask.path));
     }

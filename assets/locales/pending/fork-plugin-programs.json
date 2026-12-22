@@ -1,0 +1,10 @@
+{
+  "en": {
+    "plugin_install.program": "Starting its program “{name}” ({path}): it runs outside the plugin's sandbox, with your rights",
+    "plugin_install.comparison_program": "Starting its program “{name}” (outside the plugin's sandbox)"
+  },
+  "ja": {
+    "plugin_install.program": "同梱のプログラム「{name}」（{path}）の起動: プラグインのサンドボックスの外で、あなたの権限で動きます",
+    "plugin_install.comparison_program": "同梱のプログラム「{name}」の起動（サンドボックスの外）"
+  }
+}

@@ -1750,6 +1750,38 @@ saved), `read_only`, `unsaved`, `disk` (`{len, modified_ns}`, `modified_ns` a de
 changes. The run still works on a copy with no file: `document.inspect` gives no `path` there, and
 `file.save` without a `path` is refused.
 
+### Programs of the package (`plugin.run-program`, ondorela/solidcraft fork)
+
+A plugin's package may carry native programs that a command entry starts, such as a viewer that
+needs a window and a GPU of its own. A program runs outside the plugin's sandbox with the user's
+rights, so it is held to what the user approved:
+
+```json
+"runtime": {
+  "commands": ["plugin.run-program"],
+  "permissions": {
+    "files": [{"name": "nc", "write": true}],
+    "programs": [{"name": "freecam-sim", "path": "bin/freecam-sim.exe", "sha256": "<64 lowercase hex digits>"}]
+  }
+}
+```
+
+- `programs` names at most 4 programs: a `name` (lowercase letters, digits and dashes), the
+  `path` of the file in the package (plain names separated by `/`) and the SHA-256 of that file.
+  The install refuses a package whose file is missing or differs from the hash; the manifest, and
+  with it the hash, is part of what the user approves, and the install dialog lists each program
+  as one that runs outside the sandbox with the user's rights. An update that adds a program lists
+  it among the update's new permissions.
+- `plugin.run-program {"program": name, "file": "grant:<folder>/<path>"}` starts it with
+  standard input and output closed, in the program's folder, with one
+  argument: the full path of a file in a folder granted to the plugin (for reading or for
+  writing: a program typically opens a file the plugin has just written there). `file` may be
+  left out. The reply is `{"program", "pid", "file"}`; the host does not wait for the program.
+- The file is hashed again before every start and refused when it no longer matches.
+- Only command entries may start programs: read entries, design listeners and workspace hooks are
+  refused, and the command is offered only to a plugin with approved programs. It is not in the
+  `plugin` command group, which manages plugins.
+
 ## Plugins as tools for agents
 
 Every installed, enabled plugin's entries are tools for the assistant chat and for MCP clients,

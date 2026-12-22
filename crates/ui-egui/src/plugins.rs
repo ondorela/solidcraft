@@ -495,6 +495,7 @@ fn same_grants(
     b: &std::collections::BTreeMap<String, solidcraft_engine::plugin::Grants>,
 ) -> bool {
     // Equal maps hold equal grants in the same order, each with as many folders in the same order.
+    // The approved programs are names, which `==` compares exactly.
     a == b && a.values().zip(b.values()).all(|(x, y)| x.folders.iter().zip(&y.folders).all(|(f, g)| f.folder.as_os_str() == g.folder.as_os_str()))
 }
 /// Mirror successful install/remove command security state into persisted user preferences.

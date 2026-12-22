@@ -490,6 +490,9 @@ pub struct StoredGrant {
     /// Whether an importer may read the files beside the one it opens.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub input_folder: bool,
+    /// Programs in the package it may start (ondorela/solidcraft fork).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub programs: std::collections::BTreeSet<String>,
 }
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct GrantsResult {
@@ -532,6 +535,11 @@ pub struct InstallApproval {
     /// manifest asks for `input_folder`.
     #[serde(default)]
     pub input_folder: bool,
+    /// The programs in the package (its manifest's `runtime.permissions.programs`, by name) it
+    /// may start with `plugin.run-program`; each runs outside the plugin's sandbox with the
+    /// user's rights (ondorela/solidcraft fork).
+    #[serde(default)]
+    pub programs: std::collections::BTreeSet<String>,
 }
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -555,6 +563,7 @@ impl From<InstallApproval> for crate::plugin::Grants {
             fuel: approve.fuel,
             memory_mib: approve.memory_mib,
             input_folder: approve.input_folder,
+            programs: approve.programs,
         }
     }
 }

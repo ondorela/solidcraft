@@ -24,6 +24,7 @@ fn requested(manifest: &Manifest) -> Grants {
         fuel: Some(rt.limits.fuel),
         memory_mib: Some(rt.limits.memory_mib),
         input_folder: rt.permissions.input_folder,
+        programs: rt.permissions.programs.iter().map(|p| p.name.clone()).collect(),
     })
 }
 pub fn validate_grants(manifest: &Manifest, grants: &Grants) -> Result<()> {
@@ -33,6 +34,9 @@ pub fn validate_grants(manifest: &Manifest, grants: &Grants) -> Result<()> {
         return Err(deny().into());
     }
     if grants.input_folder && !asked.input_folder {
+        return Err(deny().into());
+    }
+    if !grants.programs.is_subset(&asked.programs) {
         return Err(deny().into());
     }
     // Fuel, like memory, approves exactly the manifest request within a fixed host ceiling.
