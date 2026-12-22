@@ -1142,8 +1142,10 @@ impl RuntimeManifest {
             self.limits.validate()?;
             return Ok(());
         }
-        if self.entries.is_empty() || self.entries.len() > 32 {
-            return Err(invalid("runtime.entries", format!("declares {} entries; a plugin has 1 to 32", self.entries.len())));
+        // 48 (upstream 32; ondorela/solidcraft fork): a CAM plugin's panels have that many buttons,
+        // each its own entry.
+        if self.entries.is_empty() || self.entries.len() > 48 {
+            return Err(invalid("runtime.entries", format!("declares {} entries; a plugin has 1 to 48", self.entries.len())));
         }
         let mut names = BTreeSet::new();
         for entry in &self.entries {

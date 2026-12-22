@@ -734,9 +734,12 @@ fn a_refused_entry_list_names_the_entry_and_the_rule() {
     assert!(reason.contains("\"make\" is declared more than once"), "{reason}");
     let (_, reason) = refusal(json!([]));
     assert!(reason.contains("declares 0 entries"), "{reason}");
-    let many: Vec<String> = (0..33).map(|i| format!("e{i}")).collect();
+    let many: Vec<String> = (0..49).map(|i| format!("e{i}")).collect();
     let (_, reason) = refusal(json!(many));
-    assert!(reason.contains("declares 33 entries"), "{reason}");
+    assert!(reason.contains("declares 49 entries"), "{reason}");
+    let mut most = manifest();
+    most["runtime"]["entries"] = json!((0..48).map(|i| format!("e{i}")).collect::<Vec<_>>());
+    assert!(parse(&most).is_ok(), "48 entries are allowed: {:?}", parse(&most).err());
     // A hostile name is quoted and cut short, never echoed raw.
     let (_, reason) = refusal(json!([format!("bad\nname{}", "x".repeat(500))]));
     assert!(reason.contains("\\n") && !reason.contains('\n') && reason.len() < 400, "{reason}");
