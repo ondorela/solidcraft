@@ -1,5 +1,7 @@
 //! Viewport overlays: polylines a plugin (or a script) draws over the model, such as tool paths,
-//! measured deviations or construction guides. View state only: never saved with a design, never
+//! measured deviations or construction guides; on the ondorela/solidcraft fork also translucent
+//! triangles (areas such as the material a program leaves) and a box for the view to frame.
+//! View state only: never saved with a design, never
 //! an undo step. Inside a plugin run the overlay belongs to that plugin; one plugin cannot change
 //! another's layers.
 
@@ -15,8 +17,9 @@ use crate::{Result, Session};
 
 /// Most vertices one owner may keep in all its layers.
 pub const MAX_OVERLAY_VERTICES: usize = 4_000_000;
-/// Most layers per owner.
-pub const MAX_OVERLAY_LAYERS: usize = 16;
+/// Most layers per owner (16 upstream; 32 on the ondorela/solidcraft fork: a CAM plugin keeps
+/// a layer per operation's path besides its simulation and its material-left marks).
+pub const MAX_OVERLAY_LAYERS: usize = 32;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
@@ -34,6 +37,23 @@ pub struct OverlayPolyline {
     pub on_top: bool,
 }
 
+/// Translucent triangles (ondorela/solidcraft fork): an area marked over the model.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct OverlayTriangles {
+    /// Flat world coordinates in mm: x, y, z per vertex, three vertices per triangle.
+    pub points: Vec<f64>,
+    /// sRGB colour [r, g, b], 0-255 (default red).
+    #[serde(default)]
+    pub color: Option<[u8; 3]>,
+    /// Opacity 1 to 255 (default 120).
+    #[serde(default)]
+    pub alpha: Option<u8>,
+    /// Draw through the model instead of depth tested (default false).
+    #[serde(default)]
+    pub on_top: bool,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct OverlayParams {
@@ -42,6 +62,13 @@ pub struct OverlayParams {
     /// Polylines of the layer; they replace the layer's content (append: false) or are added to it.
     #[serde(default)]
     pub polylines: Vec<OverlayPolyline>,
+    /// Translucent triangles of the layer (ondorela/solidcraft fork), with its polylines.
+    #[serde(default)]
+    pub triangles: Vec<OverlayTriangles>,
+    /// Frame the view on this box after the change, as Fit frames a selection: [xmin, ymin,
+    /// zmin, xmax, ymax, zmax] world mm (ondorela/solidcraft fork). Display only.
+    #[serde(default)]
+    pub frame: Option<[f64; 6]>,
     /// Add to the layer instead of replacing it (large layers in several calls).
     #[serde(default)]
     pub append: bool,
@@ -70,7 +97,7 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new("view.overlay", "Viewpo
     .read_only()
     .contract(&TypedContract::<OverlayParams>::new())
     .output(output_schema_for::<OverlayResult>)
-    .params("layer, polylines?: [{points: flat world-mm x,y,z..., color?: [r,g,b], width?: px, on_top?: bool}], append?: bool, clear?: bool (layer \"*\": all), owner?: id outside a plugin run → draws the polylines over the model in the viewport; view state only (not saved, no undo); a plugin run owns its layers")];
+    .params("layer, polylines?: [{points: flat world-mm x,y,z..., color?: [r,g,b], width?: px, on_top?: bool}], triangles?: [{points: flat world-mm x,y,z, 3 vertices per triangle, color?: [r,g,b], alpha?: 1..255, on_top?: bool}], frame?: [xmin,ymin,zmin,xmax,ymax,zmax] (frame the view on it), append?: bool, clear?: bool (layer \"*\": all), owner?: id outside a plugin run → draws the polylines and translucent triangles over the model in the viewport; view state only (not saved, no undo); a plugin run owns its layers")];
 
 fn overlay(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "view.overlay";
@@ -102,8 +129,35 @@ fn overlay(s: &mut Session, p: &Value) -> Result<Value> {
             color: pl.color.unwrap_or([255, 140, 0]),
             width,
             on_top: pl.on_top,
+            fill: false,
+            alpha: 255,
         });
     }
+    for tr in &args.triangles {
+        if tr.points.is_empty() || tr.points.len() % 9 != 0 {
+            return Err(bad(cmd, "each triangles entry needs whole triangles: 9 numbers (three x, y, z) each"));
+        }
+        if !tr.points.iter().all(|c| c.is_finite() && c.abs() < 1e9) {
+            return Err(bad(cmd, "triangle coordinates must be finite"));
+        }
+        let alpha = tr.alpha.unwrap_or(120);
+        if alpha == 0 {
+            return Err(bad(cmd, "`alpha` must be 1 to 255"));
+        }
+        lines.push(OverlayLine {
+            points: tr.points.chunks(3).map(|c| [c[0], c[1], c[2]]).collect(),
+            color: tr.color.unwrap_or([230, 40, 40]),
+            width: 1.0,
+            on_top: tr.on_top,
+            fill: true,
+            alpha,
+        });
+    }
+    let frame = match args.frame {
+        Some(b) if b.iter().all(|c| c.is_finite() && c.abs() < 1e9) && b[0] <= b[3] && b[1] <= b[4] && b[2] <= b[5] => Some(([b[0], b[1], b[2]], [b[3], b[4], b[5]])),
+        Some(_) => return Err(bad(cmd, "`frame` must be [xmin, ymin, zmin, xmax, ymax, zmax] with finite numbers, each min at most its max")),
+        None => None,
+    };
     let map = std::sync::Arc::make_mut(&mut s.plugin_state.overlays);
     let layers = map.entry(owner.clone()).or_default();
     if args.clear {
@@ -130,6 +184,9 @@ fn overlay(s: &mut Session, p: &Value) -> Result<Value> {
     let (polylines, vertices) = layers.get(&args.layer).map_or((0, 0), |l| (l.len(), l.iter().map(|x| x.points.len()).sum()));
     if layers.is_empty() {
         map.remove(&owner);
+    }
+    if frame.is_some() {
+        s.plugin_state.overlay_frame = frame;
     }
     s.plugin_state.overlay_rev = s.plugin_state.overlay_rev.wrapping_add(1);
     serde_json::to_value(OverlayResult { owner, layer: args.layer, polylines, vertices, param_warnings: vec![] }).map_err(|e| bad(cmd, e.to_string()))

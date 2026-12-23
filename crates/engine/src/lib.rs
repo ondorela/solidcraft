@@ -6485,6 +6485,7 @@ impl Session {
         if prepared.computed.plugin_state.overlay_rev != prepared.source.plugin_state.overlay_rev {
             self.plugin_state.overlays = prepared.computed.plugin_state.overlays.clone();
             self.plugin_state.overlay_rev = self.plugin_state.overlay_rev.wrapping_add(1).max(prepared.computed.plugin_state.overlay_rev);
+            self.plugin_state.overlay_frame = prepared.computed.plugin_state.overlay_frame;
         }
         // Disk checks and no-op source reads may finish after a newer live observation.
         // Merge only entries whose source observation is still current in the live session.

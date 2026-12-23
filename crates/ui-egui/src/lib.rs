@@ -5644,6 +5644,15 @@ impl SolveApp {
         self.pending_fit = Some((from, bounds, true, false));
     }
 
+    /// Frame the box a `view.overlay` call asked for (ondorela/solidcraft fork), as Fit frames a
+    /// selection.
+    pub fn follow_overlay_frame(&mut self) {
+        if let Some((min, max)) = self.session.plugin_state.overlay_frame.take() {
+            let v = |p: [f64; 3]| cad_values::Vec3::new(p[0], p[1], p[2]);
+            self.frame_bounds(solidcraft_engine::geom::Aabb3 { min: v(min), max: v(max) });
+        }
+    }
+
     /// Move the viewport to the camera a command asked for (`view.apply`): animated like a view
     /// change, or at once (control requests, so a screenshot right after shows it).
     pub fn follow_view_request(&mut self, animate: bool) {
@@ -5793,6 +5802,7 @@ impl SolveApp {
         self.drain_control(ctx);
         frame_watch::step(self, "control jobs");
         self.follow_view_request(true);
+        self.follow_overlay_frame();
         self.return_from_extrude_view();
         self.return_from_feature_edit();
         agent_cursor::step(self, ctx);

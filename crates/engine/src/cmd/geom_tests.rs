@@ -145,3 +145,47 @@ fn overlay_layers_are_owned_and_cleared() {
     run(&mut s, "view.overlay", json!({"layer": "*", "owner": "cam", "clear": true}));
     assert!(!s.plugin_state.overlays.contains_key("cam"));
 }
+
+/// Translucent triangles and a box to frame (ondorela/solidcraft fork): kept with the layer as
+/// filled entries, counted in the vertex budget; whole triangles and a valid box only.
+#[test]
+fn overlay_triangles_and_a_frame_box() {
+    let mut s = Session::default();
+    let r = run(&mut s, "view.overlay", json!({"layer": "left", "owner": "cam",
+        "polylines": [{"points": [0, 0, 0, 1, 0, 0]}],
+        "triangles": [{"points": [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0], "color": [255, 0, 0], "alpha": 90, "on_top": true}],
+        "frame": [0, 0, -1, 1, 1, 0]}));
+    assert_eq!((r["polylines"].as_u64(), r["vertices"].as_u64()), (Some(2), Some(8)));
+    let layer = &s.plugin_state.overlays["cam"]["left"];
+    assert!(!layer[0].fill && layer[1].fill && layer[1].alpha == 90 && layer[1].on_top && layer[1].color == [255, 0, 0]);
+    assert_eq!(layer[1].points.len(), 6);
+    assert_eq!(s.plugin_state.overlay_frame, Some(([0.0, 0.0, -1.0], [1.0, 1.0, 0.0])));
+    // the defaults: red, alpha 120, depth tested
+    run(&mut s, "view.overlay", json!({"layer": "left", "owner": "cam", "append": true, "triangles": [{"points": [0, 0, 0, 1, 0, 0, 1, 1, 0]}]}));
+    let t = &s.plugin_state.overlays["cam"]["left"][2];
+    assert!(t.fill && t.alpha == 120 && !t.on_top && t.color == [230, 40, 40]);
+    // refused, nothing changed: part of a triangle, alpha 0, a box inside out or not finite
+    let before = s.plugin_state.overlays.clone();
+    for bad in [
+        json!({"layer": "left", "owner": "cam", "triangles": [{"points": [0, 0, 0, 1, 0, 0]}]}),
+        json!({"layer": "left", "owner": "cam", "triangles": [{"points": []}]}),
+        json!({"layer": "left", "owner": "cam", "triangles": [{"points": [0, 0, 0, 1, 0, 0, 1, 1, 0], "alpha": 0}]}),
+        json!({"layer": "left", "owner": "cam", "frame": [1, 0, 0, 0, 1, 1]}),
+        json!({"layer": "left", "owner": "cam", "frame": [0, 0, 0, 1e300, 1, 1]}),
+    ] {
+        assert!(s.execute("view.overlay", &bad).is_err(), "{bad}");
+    }
+    assert_eq!(s.plugin_state.overlays, before);
+    // a change without a box keeps none asked anew; clearing keeps the request for the window
+    s.plugin_state.overlay_frame = None;
+    run(&mut s, "view.overlay", json!({"layer": "left", "owner": "cam", "triangles": [{"points": [0, 0, 0, 1, 0, 0, 1, 1, 0]}]}));
+    assert_eq!(s.plugin_state.overlay_frame, None);
+    run(&mut s, "view.overlay", json!({"layer": "left", "owner": "cam", "clear": true, "frame": [0, 0, 0, 2, 2, 2]}));
+    assert!(!s.plugin_state.overlays.contains_key("cam"));
+    assert_eq!(s.plugin_state.overlay_frame, Some(([0.0; 3], [2.0; 3])));
+    // 32 layers per owner (the fork; 16 upstream), the 33rd refused
+    for k in 0..32 {
+        run(&mut s, "view.overlay", json!({"layer": format!("l{k}"), "owner": "cam", "polylines": [{"points": [0, 0, 0, 1, 0, 0]}]}));
+    }
+    assert!(s.execute("view.overlay", &json!({"layer": "l32", "owner": "cam", "polylines": [{"points": [0, 0, 0, 1, 0, 0]}]})).is_err());
+}

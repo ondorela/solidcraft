@@ -96,7 +96,9 @@ pub struct UserState {
     pub(crate) pending_user_settings: BTreeMap<String, (PathBuf, user_storage::Pending)>,
 }
 
-/// One overlay polyline (`view.overlay`): world mm points, sRGB colour, width in px.
+/// One overlay polyline (`view.overlay`): world mm points, sRGB colour, width in px. With
+/// `fill` (ondorela/solidcraft fork) the points are triangles, three per triangle, drawn
+/// translucent with `alpha`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OverlayLine {
     pub points: Vec<[f64; 3]>,
@@ -104,6 +106,8 @@ pub struct OverlayLine {
     pub width: f32,
     /// drawn over the model (not depth tested)
     pub on_top: bool,
+    pub fill: bool,
+    pub alpha: u8,
 }
 
 /// Trusted host state, never loaded from a design or supplied by guest code.
@@ -138,6 +142,9 @@ pub struct AppState {
     pub overlays: std::sync::Arc<BTreeMap<String, BTreeMap<String, Vec<OverlayLine>>>>,
     /// Bumped on every overlay change, so the viewport knows to rebuild its scene.
     pub overlay_rev: u64,
+    /// A box (min, max, world mm) a `view.overlay` call asked the viewport to frame
+    /// (ondorela/solidcraft fork); the window takes it and frames it as Fit frames a selection.
+    pub overlay_frame: Option<([f64; 3], [f64; 3])>,
     /// Namespace of the component currently updating panel data.
     pub ui_caller: Option<String>,
     pub grants: BTreeMap<String, Grants>,
@@ -520,6 +527,7 @@ fn accept_plugin_session(live: &mut Session, computed: Session) -> Result<()> {
     if live.plugin_state.overlay_rev != computed.plugin_state.overlay_rev {
         live.plugin_state.overlays = computed.plugin_state.overlays.clone();
         live.plugin_state.overlay_rev = computed.plugin_state.overlay_rev;
+        live.plugin_state.overlay_frame = computed.plugin_state.overlay_frame;
     }
     if changed_by(live, &computed) {
         return live.accept_computed(computed);

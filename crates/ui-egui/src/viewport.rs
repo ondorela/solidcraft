@@ -4034,9 +4034,22 @@ fn isocurves(sc: &mut GpuScene, app: &SolveApp) {
     }
 }
 
-/// Viewport overlays (`view.overlay`): plugin polylines such as tool paths, over the model.
+/// Viewport overlays (`view.overlay`): plugin polylines such as tool paths, over the model, and
+/// translucent triangles (ondorela/solidcraft fork), unlit, depth tested or through the model.
 fn plugin_overlays(sc: &mut GpuScene, app: &SolveApp) {
     for line in app.session.plugin_state.overlays.values().flat_map(|layers| layers.values()).flat_map(|l| l.iter()) {
+        if line.fill {
+            let col = sc.color([line.color[0], line.color[1], line.color[2], line.alpha]);
+            for p in line.points.chunks_exact(3).flatten() {
+                let v = [p[0] as f32, p[1] as f32, p[2] as f32];
+                if line.on_top {
+                    sc.xray_tri(v, [0.0; 3], col);
+                } else {
+                    sc.trans_tri(v, [0.0; 3], col);
+                }
+            }
+            continue;
+        }
         let col = sc.color([line.color[0], line.color[1], line.color[2], 255]);
         for w in line.points.windows(2) {
             if let [a, b] = w {
