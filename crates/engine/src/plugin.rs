@@ -802,7 +802,7 @@ fn update_dialog_with_schema(
             messages: Vec::new(),
             usage: None,
             user_data: None,
-            programs: Vec::new(),
+            programs: Default::default(),
         };
         let (_, result) = craft_plugin_wasm::dialog_fields(
             host,
@@ -1036,6 +1036,7 @@ fn run_package(
             let dir = session.plugin_state.packages.get(&package.manifest.id).map(PathBuf::from).or_else(|| session.plugin_state.plugins_dir().map(|d| d.join(&package.manifest.id)));
             programs::approved(&rt.permissions.programs, &grants.programs, dir.as_deref())
         };
+        let programs = programs::Programs::new(programs);
         let mut scratch = session.scratch();
         panels::register_package(&mut scratch, &package)?;
         scratch.plugin_state.workspace_hook = read_only;
@@ -1154,9 +1155,9 @@ pub struct SolidCraftHost {
     usage: Option<craft_plugin::RunUsage>,
     /// User settings staged for this call; never copied into a document or undo snapshot.
     user_data: Option<user_storage::Pending>,
-    /// The programs in the package the user let this run start (`plugin.run-program`); none in
-    /// read entries, hooks, imports and exports.
-    programs: Vec<programs::Program>,
+    /// The programs in the package the user let this run start (`plugin.run-program`; none in
+    /// read entries, hooks, imports and exports) and the starts it asked for, made at its commit.
+    programs: programs::Programs,
 }
 
 impl SolidCraftHost {
@@ -1338,8 +1339,7 @@ impl PluginHost for SolidCraftHost {
             if self.session.plugin_state.workspace_hook || self.session.plugin_state.listener_design.is_some() {
                 return Err(HostError::PermissionDenied { permission: format!("{name} from a read entry or hook") });
             }
-            let (program, file) = programs::resolve(&self.programs, &self.session.plugin_state.file_grants, params)?;
-            return programs::start(&program, file.as_deref());
+            return self.programs.ask(&self.session.plugin_state.file_grants, params);
         }
         // A workspace hook may not reach files: only the input readers, which are confined to
         // read-only folders, and no other grouped command, whatever its declared effect.
@@ -1482,12 +1482,17 @@ impl PluginHost for SolidCraftHost {
             let (settings, id) = self.user_storage_identity()?;
             data.publish(&settings, &id)?;
         }
+        // The run's files and settings are in place: start the programs it asked for (failures
+        // are logged; the run has finished).
+        self.programs.start_pending();
         Ok(())
     }
     fn discard_committed(&mut self) {
         self.user_data = None;
+        self.programs.drop_pending();
     }
     fn rollback_transaction(&mut self) -> craft_plugin::Result<()> {
+        self.programs.drop_pending();
         self.transaction = None;
         self.user_data = None;
         self.sketch_exits.clear();

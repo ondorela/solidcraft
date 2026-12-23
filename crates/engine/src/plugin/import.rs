@@ -313,7 +313,7 @@ fn run_importer<R>(
             messages: Vec::new(),
             usage: None,
             user_data: None,
-            programs: Vec::new(),
+            programs: Default::default(),
         };
         // The guest's stack is on this thread's: run it on a thread with room for the stack the
         // importer asks for (a real decoder needs about 16 MiB) and the host's own calls.
@@ -530,7 +530,7 @@ pub fn import_dialog(
             messages: Vec::new(),
             usage: None,
             user_data: None,
-            programs: Vec::new(),
+            programs: Default::default(),
         };
         let request = craft_plugin_wasm::ImportRequest { path: PathBuf::from(path), input_folder: false };
         let context = json!({"values":values,"file":file});

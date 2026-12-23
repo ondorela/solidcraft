@@ -1776,8 +1776,13 @@ rights, so it is held to what the user approved:
   standard input and output closed, in the program's folder, with one
   argument: the full path of a file in a folder granted to the plugin (for reading or for
   writing: a program typically opens a file the plugin has just written there). `file` may be
-  left out. The reply is `{"program", "pid", "file"}`; the host does not wait for the program.
-- The file is hashed again before every start and refused when it no longer matches.
+  left out. A plugin's file writes are published when its run commits, so the program starts
+  then: the call checks the program, its file and the argument's folder at once (a refusal reaches
+  the plugin) and replies `{"program", "file", "starts": "when the run has finished"}`; once the
+  run has committed and its files are in place the program starts, not waited for. A run that
+  fails starts nothing; a run asks for at most 4 starts. The argument must be a file by then.
+- The file is hashed at the call and again just before the start, and refused when it no longer
+  matches (a refusal at the start, after the run, is logged).
 - Only command entries may start programs: read entries, design listeners and workspace hooks are
   refused, and the command is offered only to a plugin with approved programs. It is not in the
   `plugin` command group, which manages plugins.
