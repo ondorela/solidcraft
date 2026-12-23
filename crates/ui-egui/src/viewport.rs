@@ -4040,12 +4040,20 @@ fn plugin_overlays(sc: &mut GpuScene, app: &SolveApp) {
     for line in app.session.plugin_state.overlays.values().flat_map(|layers| layers.values()).flat_map(|l| l.iter()) {
         if line.fill {
             let col = sc.color([line.color[0], line.color[1], line.color[2], line.alpha]);
-            for p in line.points.chunks_exact(3).flatten() {
-                let v = [p[0] as f32, p[1] as f32, p[2] as f32];
-                if line.on_top {
-                    sc.xray_tri(v, [0.0; 3], col);
-                } else {
-                    sc.trans_tri(v, [0.0; 3], col);
+            for t in line.points.chunks_exact(3) {
+                // the face's own normal (a zero normal does not shade): +Z when degenerate
+                let (a, b, c) = (t[0], t[1], t[2]);
+                let (u, w) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+                let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+                let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                let n = if len > 1e-12 { [(n[0] / len) as f32, (n[1] / len) as f32, (n[2] / len) as f32] } else { [0.0, 0.0, 1.0] };
+                for p in t {
+                    let v = [p[0] as f32, p[1] as f32, p[2] as f32];
+                    if line.on_top {
+                        sc.xray_tri(v, n, col);
+                    } else {
+                        sc.trans_tri(v, n, col);
+                    }
                 }
             }
             continue;
@@ -18059,6 +18067,27 @@ mod tests {
         let on_edge = proj.to_screen(Vec3::new(30.0, 6.0, 20.0)).unwrap();
         let hits = pick_cached(&mut app, &proj, on_edge);
         assert!(matches!(tool_hover(&app, &hits), Some(Hit::Edge { .. })), "{hits:?}");
+    }
+
+    /// A plugin's translucent overlay triangles (`view.overlay` triangles, ondorela/solidcraft
+    /// fork) reach the model scene: on_top ones in its x-ray triangles (drawn through the model),
+    /// the others in its translucent ones, each vertex with the face's unit normal and the
+    /// colour with its alpha.
+    #[test]
+    fn overlay_triangles_reach_the_scene_with_their_normal_and_alpha() {
+        let mut s = solidcraft_engine_app::session();
+        let tri = |z: f64, on_top: bool| json!({"points": [0, 0, z, 10, 0, z, 0, 10, z], "color": [230, 30, 30], "alpha": 140, "on_top": on_top});
+        s.execute("view.overlay", &json!({"layer": "reach", "owner": "t", "triangles": [tri(1.0, true), tri(2.0, true), tri(3.0, false)]})).unwrap();
+        let app = SolveApp::new(s, crate::Services::default());
+        let sc = build_scene(&app);
+        assert_eq!(sc.xray.len(), 6 * crate::gpu::TRI_SIZE);
+        assert_eq!(sc.trans.len(), 3 * crate::gpu::TRI_SIZE);
+        for rec in sc.xray.chunks(crate::gpu::TRI_SIZE) {
+            let f = |k: usize| f32::from_le_bytes(rec[4 * k..4 * k + 4].try_into().unwrap());
+            assert_eq!((f(3), f(4), f(5)), (0.0, 0.0, 1.0), "the face's normal");
+            let i = u32::from_le_bytes(rec[24..28].try_into().unwrap());
+            assert_eq!(sc.palette.get(crate::gpu::PaletteIndex(i)), Some([230, 30, 30, 140]));
+        }
     }
 
     /// Continuity Analysis draws each seam in its verdict's `continuity` token (#770): a box

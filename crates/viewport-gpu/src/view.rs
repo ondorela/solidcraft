@@ -6271,6 +6271,9 @@ impl Renderer {
         pass.set_bind_group(0, scene_bind(pv, &res.bind), &[]);
         tris(pass, &res.xray, &pv.xray);
         pass.set_bind_group(0, scene_bind(m, &res.bind), &[]);
+        // the model scene's x-ray triangles: a plugin's translucent overlay areas drawn through
+        // the model (`view.overlay` triangles, on_top; ondorela/solidcraft fork)
+        tris(pass, &res.xray, &m.xray);
         lines(pass, &res.overlay, &m.overlays);
         if let Some(mv) = moving {
             pass.set_bind_group(0, scene_bind(mv, &res.moving_bind), &[]);
