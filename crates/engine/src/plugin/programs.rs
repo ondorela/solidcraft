@@ -52,19 +52,31 @@ const MAX_STARTS: usize = 4;
 #[derive(Clone, Debug, Default)]
 pub struct Programs {
     pub approved: Vec<Program>,
+    /// The names the manifest asks for, approved or not (a refusal names what to do).
+    requested: Vec<String>,
     pending: Vec<(Program, Option<PathBuf>)>,
 }
 
 impl Programs {
-    pub fn new(approved: Vec<Program>) -> Programs {
-        Programs { approved, pending: Vec::new() }
+    pub fn new(approved: Vec<Program>, requested: Vec<String>) -> Programs {
+        Programs { approved, requested, pending: Vec::new() }
     }
+    /// Whether the command is offered: the manifest asks for programs (approved or not, so that
+    /// a call for one not approved is refused with its name and what to do).
     pub fn is_empty(&self) -> bool {
-        self.approved.is_empty()
+        self.requested.is_empty() && self.approved.is_empty()
     }
     /// `plugin.run-program`: checks the call now (refusals reach the plugin) and keeps the start
     /// for the commit.
     pub fn ask(&mut self, granted: &[FileGrant], params: &Value) -> Result<Value, HostError> {
+        if let Some(name) = params.get("program").and_then(Value::as_str)
+            && self.requested.iter().any(|r| r == name)
+            && !self.approved.iter().any(|p| p.permission.name == name)
+        {
+            return Err(denied(format!(
+                "the program `{name}` of this plugin was not approved when it was installed: install the plugin again and allow `{name}` (it runs outside the sandbox with your rights)"
+            )));
+        }
         let (program, file) = resolve(&self.approved, granted, params)?;
         check(&program)?;
         if self.pending.len() >= MAX_STARTS {
@@ -266,7 +278,7 @@ mod tests {
         let out = tempfile::tempdir().unwrap();
         let grant = [FileGrant { name: "nc".into(), folder: out.path().to_path_buf(), read: false, write: true }];
         // asked during the run: checked, kept; nothing started before the commit
-        let mut programs = Programs::new(vec![viewer.clone()]);
+        let mut programs = Programs::new(vec![viewer.clone()], vec!["viewer".into()]);
         let reply = programs.ask(&grant, &json!({"program": "viewer", "file": "grant:nc/a.fcsim"})).unwrap();
         assert_eq!(reply["starts"], "when the run has finished");
         // the run failed: nothing starts
@@ -294,12 +306,28 @@ mod tests {
         let error = start(&viewer, Some(&missing)).unwrap_err().to_string();
         assert!(error.contains("is not a file"), "{error}");
         let grant = [FileGrant { name: "nc".into(), folder: out.path().to_path_buf(), read: false, write: true }];
-        let mut programs = Programs::new(vec![viewer]);
+        let mut programs = Programs::new(vec![viewer], vec!["viewer".into()]);
         for _ in 0..4 {
             programs.ask(&grant, &json!({"program": "viewer", "file": "grant:nc/never-written.fcsim"})).unwrap();
         }
         assert!(programs.ask(&grant, &json!({"program": "viewer"})).is_err());
         // all four refused at the start: their file was never written; nothing ran
         assert!(programs.start_pending().iter().all(|s| s.as_ref().is_err_and(|e| e.to_string().contains("is not a file"))));
+    }
+
+    /// A program the manifest asks for but the user did not approve: the command is offered and
+    /// refuses it by name, saying what to do; an unknown name is refused as before.
+    #[test]
+    fn a_program_not_approved_is_refused_by_name() {
+        let out = tempfile::tempdir().unwrap();
+        let grant = [FileGrant { name: "nc".into(), folder: out.path().to_path_buf(), read: false, write: true }];
+        let mut programs = Programs::new(Vec::new(), vec!["viewer".into()]);
+        assert!(!programs.is_empty(), "offered");
+        let error = programs.ask(&grant, &json!({"program": "viewer"})).unwrap_err().to_string();
+        assert!(error.contains("`viewer`") && error.contains("not approved") && error.contains("install the plugin again"), "{error}");
+        let error = programs.ask(&grant, &json!({"program": "other"})).unwrap_err().to_string();
+        assert!(error.contains("not a program this plugin may start"), "{error}");
+        assert!(programs.start_pending().is_empty());
+        assert!(Programs::default().is_empty(), "not offered to a plugin with no programs");
     }
 }

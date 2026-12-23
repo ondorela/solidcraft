@@ -1036,7 +1036,8 @@ fn run_package(
             let dir = session.plugin_state.packages.get(&package.manifest.id).map(PathBuf::from).or_else(|| session.plugin_state.plugins_dir().map(|d| d.join(&package.manifest.id)));
             programs::approved(&rt.permissions.programs, &grants.programs, dir.as_deref())
         };
-        let programs = programs::Programs::new(programs);
+        let requested = if read_only { Vec::new() } else { rt.permissions.programs.iter().map(|p| p.name.clone()).collect() };
+        let programs = programs::Programs::new(programs, requested);
         let mut scratch = session.scratch();
         panels::register_package(&mut scratch, &package)?;
         scratch.plugin_state.workspace_hook = read_only;

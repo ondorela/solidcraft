@@ -1781,6 +1781,9 @@ rights, so it is held to what the user approved:
   the plugin) and replies `{"program", "file", "starts": "when the run has finished"}`; once the
   run has committed and its files are in place the program starts, not waited for. A run that
   fails starts nothing; a run asks for at most 4 starts. The argument must be a file by then.
+  A refusal ends the run like any host error, so its file writes are dropped. A program the
+  manifest names but the user did not approve is refused by name, saying to install the plugin
+  again and allow it.
 - The file is hashed at the call and again just before the start, and refused when it no longer
   matches (a refusal at the start, after the run, is logged).
 - Only command entries may start programs: read entries, design listeners and workspace hooks are
