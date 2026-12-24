@@ -258,6 +258,7 @@ pub(super) fn call_entry<H: PluginHost + 'static>(
     let effect = std::mem::replace(&mut store.data_mut().effect, Effect::Read);
     let described = (|| -> wasmtime::Result<_> {
         let guest = panel_bindings::PanelPlugin::instantiate(&mut *store, component, &linker)?;
+        super::refuel_after_instantiation(&mut *store)?;
         let described = panel_provider!(guest).call_describe(&mut *store)?;
         Ok((guest, described))
     })();
@@ -371,6 +372,7 @@ pub(crate) fn describe<H: PluginHost + 'static>(
             folders::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
             panel_bindings::PanelPlugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
             let guest = panel_bindings::PanelPlugin::instantiate(&mut store, &component, &linker)?;
+            super::refuel_after_instantiation(&mut store)?;
             panel_provider!(guest).call_describe(&mut store)
         })?;
         if let Some(error) = store.data().failed.clone() {

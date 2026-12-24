@@ -1344,6 +1344,7 @@ fn execute<H: PluginHost + 'static>(
                     bindings::CommandPlugin::add_to_linker::<_, wasmtime::component::HasSelf<_>>(&mut linker, |s| s)?;
                 }
                 let guest = dialog_bindings::DialogPlugin::instantiate(&mut store, &component, &linker)?;
+                refuel_after_instantiation(&mut store)?;
                 Ok(guest.craft_plugin_dialog_provider().call_update_fields(&mut store, &entry.name, &params)?.map_err(host_error))
             }
             Wit::Current if ui::enabled(runtime) => ui::call_entry(&engine, &mut store, &component, runtime, &entry.name, &params, event),
@@ -1353,6 +1354,7 @@ fn execute<H: PluginHost + 'static>(
                 folders::add_to_linker::<_, wasmtime::component::HasSelf<_>>(&mut linker, |s| s)?;
                 bindings::CommandPlugin::add_to_linker::<_, wasmtime::component::HasSelf<_>>(&mut linker, |s| s)?;
                 let guest = bindings::CommandPlugin::instantiate(&mut store, &component, &linker)?;
+                refuel_after_instantiation(&mut store)?;
                 Ok(call_entry!(guest, &mut store, &entry.name, &params)?.map_err(host_error))
             }
         })?;
@@ -1453,6 +1455,15 @@ impl wasmtime::ResourceLimiter for MemoryLimits {
     fn memories(&self) -> usize {
         self.inner.memories()
     }
+}
+
+/// A run's fuel counts what the guest runs, from its instance made: making the instance consumes
+/// fuel in the runtime, about one per byte of the module's data, which is no work of the plugin's
+/// (238 KB of strings and tables took 241,696 of a design listener's fixed 1,000,000 before the
+/// plugin's first instruction). Making it is bounded all the same: it runs on the budget too.
+pub(super) fn refuel_after_instantiation<H: PluginHost + 'static>(store: &mut Store<State<H>>) -> wasmtime::Result<()> {
+    let fuel = store.data().execution_limits.fuel;
+    store.set_fuel(fuel)
 }
 
 /// Fuel, memory and the deadline and cancellation checks every epoch tick.
@@ -2281,6 +2292,7 @@ fn run_import_or_dialog<H: PluginHost + 'static>(
                 user_storage::add_to_linker::<_, wasmtime::component::HasSelf<_>>(&mut linker, |s| s)?;
                 importer_dialog_bindings::ImporterDialogPlugin::add_to_linker::<_, wasmtime::component::HasSelf<_>>(&mut linker, |s| s)?;
                 let guest = importer_dialog_bindings::ImporterDialogPlugin::instantiate(&mut store, &component, &linker)?;
+                refuel_after_instantiation(&mut store)?;
                 Ok(call_dialog!(guest, &mut store, &entry.name, &options)?.map_err(host_error))
             }
             Wit::Current => {
@@ -2289,6 +2301,7 @@ fn run_import_or_dialog<H: PluginHost + 'static>(
                 folders::add_to_linker::<_, wasmtime::component::HasSelf<_>>(&mut linker, |s| s)?;
                 importer_storage_bindings::ImporterPluginWithStorage::add_to_linker::<_, wasmtime::component::HasSelf<_>>(&mut linker, |s| s)?;
                 let guest = importer_storage_bindings::ImporterPluginWithStorage::instantiate(&mut store, &component, &linker)?;
+                refuel_after_instantiation(&mut store)?;
                 Ok(call_import!(guest, &mut store, &entry.name, &file, &options)?.map_err(host_error))
             }
         })?;
@@ -2435,6 +2448,7 @@ pub(super) fn run_export<H: PluginHost + 'static>(
             .map_err(|e| trap(e.to_string()))?;
         let response = with_interrupts(&engine, || {
             let guest = exporter_bindings::ExporterPlugin::instantiate(&mut store, &component, &linker)?;
+            refuel_after_instantiation(&mut store)?;
             call_export!(guest, &mut store, &entry.name, &options)
         })?;
         if let Some(error) = store.data().failed.clone() {

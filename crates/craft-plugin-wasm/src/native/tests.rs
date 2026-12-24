@@ -43,8 +43,13 @@ struct App {
     /// small default every other test uses. A reply over the host's JSON limit is refused, and the
     /// refusal has to say which call it refused and how large the reply was (#25866).
     reply_bytes: usize,
+    /// What the last finished run used ([`PluginHost::run_usage`]).
+    usage: Option<craft_plugin::RunUsage>,
 }
 impl PluginHost for App {
+    fn run_usage(&mut self, usage: craft_plugin::RunUsage) {
+        self.usage = Some(usage);
+    }
     fn time_limit_clock_stopped(&self) -> bool {
         !self.real_clock
     }
@@ -355,6 +360,32 @@ fn a_panel_plugin_reads_its_limits_with_host_query() {
     let (app, result) = crate::run(app, &manifest, &component, "make", &json!({}));
     result.unwrap();
     assert_eq!((app.commits, app.rollbacks), (1, 0));
+}
+/// A run's fuel counts what the guest runs, from its instance made: making it is the runtime's
+/// work, which cost about one fuel per byte of the module's data (a plugin with 238 KB of strings
+/// and tables, FreeCAM, spent 241,696 of a design listener's fixed 1,000,000 before its first
+/// instruction). The same entry with 200 KB more data uses the same fuel.
+#[test]
+fn the_fuel_a_run_counts_starts_after_its_instance_is_made() {
+    let mut manifest = panel_manifest();
+    // a design listener's budget: making the instance runs on it too (more data than this stops
+    // the run as before)
+    manifest.runtime.as_mut().unwrap().limits.fuel = 1_000_000;
+    let small = panel_component_source();
+    let anchor = "    (data (;0;) (i32.const 512)";
+    assert!(small.contains(anchor));
+    let big = small
+        .replace("    (memory (;0;) 1)", "    (memory (;0;) 8)")
+        .replace(anchor, &format!("    (data (i32.const 65536) \"{}\")\n{anchor}", "\\2a".repeat(200_000)));
+    let mut used = Vec::new();
+    for source in [small, big] {
+        let component = wat::parse_str(source).unwrap();
+        let (app, result) = crate::run(App::default(), &manifest, &component, "make", &json!({}));
+        result.unwrap();
+        used.push(app.usage.unwrap().fuel_consumed);
+    }
+    assert!(used[0] > 0, "{used:?}");
+    assert_eq!(used[0], used[1], "the module's data is not the run's work: {used:?}");
 }
 // A panel run keeps the command world's user-storage rules: it needs the granted capability and,
 // like any run, stages settings in the entry's transaction.
