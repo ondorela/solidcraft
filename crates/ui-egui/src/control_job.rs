@@ -1584,6 +1584,7 @@ impl SolveApp {
             }
             let mut stale_revision = None;
             let mut plugin_refusal = None;
+            let mut edited = false;
             let result = if self.file_load_holds()
                 || self.file_picker.is_some()
                 || disabled != &self.preferences.disabled_plugins
@@ -1613,6 +1614,7 @@ impl SolveApp {
                         // it was opened on, so the cover that closes is that design's.
                         if replies.is_ok() && !Arc::ptr_eq(&before, &self.session.doc) {
                             self.home.open = false;
+                            edited = true;
                         } else {
                             self.session.redo = redo;
                         }
@@ -1673,6 +1675,11 @@ impl SolveApp {
             }
             if let Some(level) = level {
                 reply["param_check"] = json!(level.name());
+            }
+            // The forms an edit asks for were filled in on the design the edit leaves: they are
+            // checked against that revision, not the one before the run (`plugin_menu`).
+            if edited && reply.pointer("/result/forms").and_then(Value::as_array).is_some_and(|forms| !forms.is_empty()) {
+                reply["forms_revision"] = json!(self.session.design_revision());
             }
             let _ = job.req.reply.send(reply);
             ctx.request_repaint();

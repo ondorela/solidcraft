@@ -3151,6 +3151,15 @@ fn poll_dialog(app: &mut SolveApp, id: u64) {
 
 fn open_requested_forms(app: &mut SolveApp, reply: &Value, source_guard: Option<solidcraft_engine::schema::plugin::FormGuard>) {
     if let Some(forms) = reply.pointer("/result/forms").and_then(Value::as_array) {
+        // A run that changed the design filled its forms in on the design it left: the host
+        // records that revision when it commits the edit (`forms_revision`). Without it (a read,
+        // or a run that changed nothing) the forms belong to the design the run started from.
+        let source_guard = source_guard.map(|mut guard| {
+            if let Some(revision) = reply.get("forms_revision").and_then(Value::as_u64) {
+                guard.revision = revision;
+            }
+            guard
+        });
         let Some(guard) = source_guard else {
             if !forms.is_empty() {
                 app.set_status(tr!(app, "ui.plugin_no_result").to_owned(), true);

@@ -315,6 +315,39 @@ fn requested_forms_keep_the_dispatch_revision_across_edits_and_deferred_replies(
     }
 }
 
+/// A form asked for by a run that edited the design was filled in on the design the run left:
+/// the host's `forms_revision` (taken when the edit is committed) is its guard, so it opens ready
+/// to apply, unless the design changed again after the commit.
+#[test]
+fn requested_forms_after_the_runs_own_edit_follow_the_committed_revision() {
+    for edited_after in [false, true] {
+        let mut h = box_and_pick_plugin();
+        h.app.plugin_menu.listed[0].entries[0].input_schema["properties"]["edges"]["minItems"] = json!(0);
+        open_entry(&mut h.app, 0, 0);
+        run(&mut h.app).unwrap();
+        let request = h.app.control_held.pop_front().unwrap();
+        check_dispatch(&mut h.app, &request).unwrap();
+        let source_revision = h.app.session.design_revision();
+        assert!(take_interactive_run(&mut h.app, request.serial));
+        // The run's own edit, committed on the window thread before its reply.
+        h.app.run("solid.box", json!({"length":1,"width":1,"height":1})).unwrap();
+        let committed = h.app.session.design_revision();
+        assert_ne!(committed, source_revision);
+        let reply =
+            json!({"ok":true,"forms_revision":committed,"result":{"result":{},"forms":[{"plugin":"inserts","entry":"seats","params":{"depth":7}}]}});
+        request.reply.send(reply).unwrap();
+        if edited_after {
+            h.app.run("solid.box", json!({"length":2,"width":1,"height":1})).unwrap();
+        }
+        poll(&mut h.app);
+        checked_prefill(&h.app);
+        let dialog = h.app.plugin_menu.dialog().unwrap();
+        assert_eq!(dialog.form_guard.as_ref().unwrap().revision, committed, "the requested values belong to the committed design");
+        assert_eq!(dialog.changed, edited_after, "only a later change asks for review");
+        assert_eq!(dialog.ready(&h.app).unwrap()["depth"], 7.0);
+    }
+}
+
 #[test]
 fn corrected_raw_selection_preserves_picker_field_identity() {
     let mut h = box_and_pick_plugin();
